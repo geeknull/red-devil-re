@@ -38,7 +38,7 @@ run_gate() {
   if "$@"; then
     PASSED+=("$name")
   else
-    FAILED+=("$name（退出码 $?）")
+    FAILED+=("${name}（退出码 $?）")
   fi
 }
 
@@ -71,9 +71,9 @@ else
     case "$base" in
       game1-*) g=1 ;;
       game2-*) g=2 ;;
-      *) echo "⚠️  跳过 $base：文件名未以 game1-/game2- 开头，无法判定所属游戏"; FAILED+=("夹具 $base（无法判定游戏）"); continue ;;
+      *) echo "⚠️  跳过 ${base}：文件名未以 game1-/game2- 开头，无法判定所属游戏"; FAILED+=("夹具 ${base}（无法判定游戏）"); continue ;;
     esac
-    run_gate "regress 夹具 $base ★（game$g）" \
+    run_gate "regress 夹具 $base ★（game${g}）" \
       packages/jvm-oracle/diff.sh --script "$REPO/$fx" "$g"
   done
 fi
