@@ -10,7 +10,7 @@ LOG=/tmp/red-devil-web-dev.log
 probe() { curl -s -o /dev/null -m 5 -w "%{http_code}" "$URL" 2>/dev/null; }
 start() { FORCE_COLOR=1 pnpm --filter @red-devil/web dev >"$LOG" 2>&1 & }
 
-echo "[watchdog] 守护 $URL（掉线自动重启重试）"
+echo "[watchdog] 守护 ${URL}（掉线自动重启重试）"
 while true; do
   code=$(probe)
   if [ "$code" != "200" ]; then

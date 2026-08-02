@@ -24,7 +24,7 @@ else
   case "$SCN" in
     game1-level) GAME=1; W=176; H=208 ;;
     game2-level) GAME=2; W=176; H=204 ;;
-    *) echo "未知场景：$SCN（内置 game1-level / game2-level；夹具用 --script）"; exit 2 ;;
+    *) echo "未知场景：${SCN}（内置 game1-level / game2-level；夹具用 --script）"; exit 2 ;;
   esac
 fi
 
@@ -55,9 +55,9 @@ assert_coverage() {
       local min="${rest%% *}" sub="${rest#* }" cnt
       cnt=$(grep -cF -- "$sub" "$O" || true)
       if [ "$cnt" -lt "$min" ]; then
-        echo "   ❌ op『$sub』出现 $cnt 次 < 要求 $min 次 —— $desc"; failed=1
+        echo "   ❌ op『${sub}』出现 $cnt 次 < 要求 $min 次 —— $desc"; failed=1
       else
-        echo "   ✅ op『$sub』×$cnt —— $desc"
+        echo "   ✅ op『${sub}』×$cnt —— $desc"
       fi
     elif [ "$kind" = "state" ]; then
       local st="${rest%% *}"
