@@ -664,6 +664,87 @@ LevelClear 共用 showResult→elapsedSeconds 时钟渲染——**正好检验�
 全新进程**逐字节一致**（③ 的搜索靠它才能单进程跑）。**踩死的坑**：`ammoReserve` 静态块置 [99,6,3]、
 `throwCooldownQueue` 置 4×Int32Array(3)，多清少清都偏离 fresh。制度化＝单进程 3 跑证「不重置→污染、重置→复现 fresh」。
 
+### ⭐⭐ 本 session（2026-08-03）：game2 L2 LevelClear **可达性已决定性证明** + 全路线机制解码（夹具未落地，卡点如实标注）
+
+按上节「未来若再攻 LevelClear」处方执行：真物理 sim + 地形距离场启发式 + 宏动作 best-first 搜索
+（单进程 resetGame2Statics，sim ~3ms/次，峰值 2 万+ sims）。**结论：LevelClear(16) 从开局可达，
+godmode（锁血）全链已在录制器 sim 中走到 uiState=16 并可复现**（同种子确定性重放两次成功，F995 达 16）。
+诚实（不锁血）+ policy 化夹具**未落地**，卡点见末段。捎带修了 bash 3.2 UTF-8 locale 的
+`$var紧跟全角字符` 潜伏炸弹（`${var}` 化，7 处，commit 0ce207f——旧 session 环境 locale 不同故从未触发）。
+
+**① L2 触发器表（运行时 dump，修正记忆里的 recon 值）**
+```
+#0 type=2 AABB=[64,530..129,607]  b18=20        开场过场（scene2 sub0→enterBriefing）
+#1 type=0 AABB=[262,284..282,304] b18=57 b19=38 ★开关：布防 switchPending；着地按 Up→TransitionOut
+                                                 →setTilePosition(57,38)=传送(912,608)（LevelScene:255-262）
+#2 type=1 AABB=[761,265..833,344] b18=44 b19=12 战斗波（相机锁(704,192)；y336 大地板入口结构性必触发）
+#3 type=2 AABB=[840,355..929,412] b18=29 b19=30 ★goal：scene2 sub9→showResult(true)→16
+```
+- **goal 有守卫检查（记忆里没有的关键暗门）**：`fireTriggerBossScript` 先查 `cutsceneState[3]=b19=30`
+  → `activeActors[30]` 活着就 early-return **不触发**。守卫= **t21 FinalBoss 型「被抱触发器」@(908,397) hp10**，
+  `BossActor.onHitBy`：`cP===0` 时**吸弹免伤**（子弹打不死）；`updateFinalBoss`（`BossActor:345-366`）：
+  玩家 `collidesWith` 它→生成 GrappleMarker+`actionLocked=true`→**`heldAction===16`（按住 Fire）→
+  `health=0; player.levelCleared=true`**→守卫检查通过→过场→16。`isAlive()` 对 type21 = `health>0`。
+- **L2 无着地守卫**：`fireTriggerBossScript:1289` 的 `(reserved&1)` 守卫**只对 levelIndex===5 生效**
+  （记忆里「着地缺一不可」对 L2 不成立——进 AABB 即触发，但守卫必须先死）。
+- **开关的真语义**：type0 触发器=玩家碰 AABB 每帧 `triggerSwitch(true)` 布防 `switchPending`（不清除）；
+  之后**任意位置**着地按 Up → `triggerSwitch(false)` 消费 → TransitionOut 黑幕 → 传送。
+  开关 AABB 悬在半空——设计上跳跃擦到布防、或站 y320 台（x256-286，身体∩AABB）布防。
+
+**② 碰撞语义（颠覆此前所有地图推理的三大发现）**
+1. **attr 1=实心；attr 2=单向平台（`collideLeft/Right/Down` 只判 `tile===1`——不挡水平/上行，只可站）；
+   attr 4=梯/可站面**。走廊板、天桥、y336 大地板、口袋平台全是 attr2。左半图与右半图在 attr1 意义上
+   **完全不连通**（x512-543 全高墙+塔封死），唯一通道=#1 开关传送。
+2. **穿板梯顶头自动翻上**：爬升顶头→feet 钉板下 8px+`ceilingBlocked`→`stepActionVaultCeiling`
+   （fg22，`PlayerActor:441-453`）动画完 `posY-=8` 脱爬态站立=**站上板顶**。x488 梯从地面直通走廊顶实测 ✓。
+   下行对称：站板上梯孔处按 Down（`snapToLedge(1)` 探 feet+10px 穿薄顶行抓 attr4）→posY+=24 下穿。
+3. **幽灵棱**：游戏碰撞 `tileAt` 用**角点采样**（`col<<3,row<<3`），中心采样地图看不见的 RLE 边界棱
+   **真实存在**（走廊 x290 东行挡、y424 板 x152-158 双向挡（柱顶≥y385，二段跳 388 仍差 4px）、y336 板 x118 东行挡）。
+   任何用中心采样自建的地图都会漏它们——**只能实测**。
+
+**③ 移动机制（全部实测标定）**
+- **二段跳**：空中 fg14（仅 fg14 吃输入，fg15 不吃）再按跳→`posY-=20; velY=-5`（`handleInputJump` 尾分支）。
+  条件 `canJump`（probeVault 无障碍=type0 才 true；**贴墙起跳 type5 会禁二段**——离墙≥26px 起跳）。
+  单段站跳仅 23px；带跳+二段 ~41px；二段在 fg14 末帧触发可再+~20px。
+- **冲刺跳落地接翻滚**（fg25/26→fg23）：低姿态 8px/f 推进，**是穿天桥下 32px 净空的唯一方式**
+  （站走 x374 顶头）；走路中按 Down 也起滚，滚中按住 Down 续滚；**滚不滚取决于落地时动画相位
+  （fg25 落地=滚 / fg26 落地=干净站立）——对起跳格点与按键帧奇偶极端敏感，是夹具未落地的直接元凶**。
+- **空中自动攀沿**（vaultLocked→fg17/35）：带速撞 48-56px 墙沿自动爬上（y368 板、y320 台的正解）；
+  但抓点过低时爬升在顶前 4px 熄火回落（走廊→y424 板的 vault 版本必败，须用二段跳飞越）。
+- 地面 vault（probeVault fall-through：**case1/2 着地时故意 fall-through 到 case3/4**，原版手法）：32-40px 台阶。
+
+**④ godmode 全链（F995 达 16，可复现；宏带记录于此，防丢失）**
+```
+R6,R6,R6,JR,R2,JR,D8,JRU,U16,L20,D8,D8,L6,JLU,L2,JR,JRU,        ← 左世界→传送(912,608)
+L6,L6,JL,L6,L2,JL,JLU,R20,L6,L6,JR,JL,JLU,U16,U16,U16,R6,JRU,  ← 右世界→塔顶(616,80)→飞落 y336 地板
+W8,W8,W8,R2,D8,D8,D8,D8,D8,D8,R6,F10,F10,W8,F10,F10,W8         ← 战波(控制器打)→梯孔下穿→贴t21按住Fire
+（宏：R6/L6=走6帧,R2/L2=2帧,JR/JL=跳2帧+空1帧二段,JRU/JLU=跳2帧+按住Up,U16=Up16帧,D8=Down10帧,W8=idle,F10=Fire10帧；
+ 驱动=replay-seq 语义：宏仅 sub∈{0,5} 推进、sub=5 时反应式战波控制器接管（同层 dy≤16 优先、|dx|>90 逼近、弹尽按55换弹）」）
+```
+路线：跳上 block1(x224-319,y576)→x272 冲刺跳→落地翻滚穿天桥下(x384-480)→x488-500 梯直上走廊顶(y464)
+→滚西至 x246→x222 站跳二段左漂上 y424 板(面 y432)→东段 x177 站跳二段撞 y368 板西壁(x224)攀沿上(239,368)
+→站跳东攀上 y320 开关台(271,320)（身∩AABB 布防）→着地按 Up→**传送(912,608)**→走左→跳抓 x552-564 梯(底 y540)
+→顶穿上平台→…→**塔内梯 x584-592 爬到塔顶帽(616,80)**→冲刺跳东**自由落体 250px 落 y336 大地板(824,336)**
+（穿战波 AABB 必触发 sub=5，反应式清波 ~300 帧）→梯孔(x872-887)按 Down 下穿→落口袋(880,400)→滚右贴
+t21(908,397)→actionLocked→**按住 Fire→Cutscene(2/9)→showResult(true)→LevelClear(16)** ✓✓
+
+**⑤ 🔴 夹具未落地的两个卡点（如实）**
+1. **确定性但混沌**：路线含 3 个 8px 格点敏感 stunt（y424 上板的滚/不滚、幽灵棱 4px 差、走停惯性滑步），
+   录制器 record() 世界与调参用 replay 世界存在 1 帧级世界分岔（简报长度同、F119 帧世界态异、根因未查明）
+   → 盲宏带跨驱动器必错位；位置门控状态机在 y424 上板段被「二段跳落地滚过幽灵柱」反复夹死
+   （落点 177+滚 27px=150，柱 152-158 双向挡，西侧二段极限 388 差 4px 过不了柱顶）。
+   **下一步正解：在 record() 驱动器内直接网格搜索 phase5 起跳帧×二段时机×落地按键（三维小空间），
+   找出「fg26 干净落地」参数；或把 y424 段换成从走廊直接 JLU 攀沿的帧级枚举。**
+2. **诚实生存未调**：godmode 链上已知受伤点=走廊横穿 3×3 伤（engage 清 t4 已验证可将至 -3）、
+   右世界 t3@714/t5@630（一枪脆皮，须定点补枪）、战波 ~300 帧站桩（同层清波控制器已建，
+   伤源=远程炮台抛射，须先杀 t5@630）。素材都有，等 stunt 段落地后合成。
+   ⚠️ 另实测 godmode 站桩对射僵局下 **hp=10 也会 ui=18**（疑似超时判负或 intra-paint 死亡判定），未深究。
+
+**方法论沉淀**：①「先证可达再投入」执行成功——探针（godmode）与投产（诚实夹具）分离，可达性结论已锁定，
+不因夹具未落地而失去价值；②幽灵棱教训=**自建参照地图（中心采样）与被验对象（角点采样）不同源仍会说谎**，
+与 verification-epistemics #5 同构——地形结论必须用游戏自己的 tileAt 实测；③混沌 stunt 的调参要在
+**最终驱动器**里做，跨驱动器调参必然错位（本 session 在 3 个驱动器间来回吃了大亏）。
+
 ## 残余风险（诚实标注）
 
 1. **字体度量**：oracle 与 port **都不是**真机字模。差分只能豁免该处，**无法判定谁对**。
