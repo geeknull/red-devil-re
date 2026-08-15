@@ -745,6 +745,58 @@ t21(908,397)→actionLocked→**按住 Fire→Cutscene(2/9)→showResult(true)�
 与 verification-epistemics #5 同构——地形结论必须用游戏自己的 tileAt 实测；③混沌 stunt 的调参要在
 **最终驱动器**里做，跨驱动器调参必然错位（本 session 在 3 个驱动器间来回吃了大亏）。
 
+### ⭐⭐ 本 session（2026-08-16）：L2 LevelClear 夹具**未落地**——record() 世界不可达的决定性反证 + 全图精确几何 + 上节多处 recon 更正
+
+按上节处方在 **record() 驱动器内**直接施工（铁律遵守：全部调参/网格/探测都跑 record()，
+harness 固化于 `packages/behavior-net/recorder/experiments/l2-route-probe.ts`）。结论**推翻上节的可达性结论的适用范围**：
+
+**① 盲宏带重放实证（`experiments/l2-macro-replay.ts`）**：F995 宏带按审计语义（宏仅 sub∈{0,5} 推进、
+战波控制器接管、godmode）在 record() 内重放，**F164（宏 idx≈24）即错位**，全带耗尽 finalState=10。
+上节「godmode 全链 F995 达 16 可复现」的验证世界是其**私有搜索 sim**，从未在 record() 世界发生——
+上节卡点 2「1 帧世界分岔」的完整版结局。
+
+**② 全图精确几何（游戏自身 tileAt dump，`--dumpmap`/`--cells`）——上节 recon 表多处更正**：
+- 「幽灵柱 152-158」**不存在**：真身是 **x160-207 实心塔体（y304-399）**，其西壁挡 y424 板东行于 x150
+  （站姿头 397 与塔体相交）；「y424 板 x64-191、东段 x152+」→ 实为 y424 板 x64-191、**东段被塔体罩死**。
+- 「走廊 x290 幽灵棱」真身=**悬柱 x256-287（y384-431）**：柱底 432 与走廊面 464 净空 40px<站高 48
+  → 站走挡、滚可穿（走廊被分为西段 x192-246 / 东段 x296-447）。
+- 开关台 y320 (x256-287) / y368 板 (x224-351) / y336 罩板 (x288-351) / y240 大平台 (x224-319,attr2)
+  构成的「开关腔体」（AABB[262,284..282,304] 在其中）**四面密闭**：顶=attr2 单向板（可从下穿上、
+  不可从上穿下）+实心；东西=实心；从走廊向上 96px（二段跳实测最高 **46px**，d=2）。
+- 左右半图：x512-543 全高墙可从左侧「自动爬山」登顶 (534,240)，但墙顶东行被**塔西壁 (544-559,y96-255)**
+  封死（壁底 256 与墙顶面 240 重叠 16px、壁顶 96 高不可越）——**左→右无传送外通道**（该维度上节结论维持）。
+- 塔内梯 x584-599 实际 y88-**312**（非 343）；其唯一入口（y272 阁楼 x640-679+x648-663 梯，底 319 悬空）
+  在 record() 世界同样不可达。口袋 (864-927,400) 唯一入口=大地板梯孔 x872-887（梯段 y344-376）下穿。
+
+**③ 新机制钉死（file:line 级，全部实测）**：
+- `isFootOnGround()`（PlayerActor:1336，原 w()）真实语义=**站起所需头顶净空检查**（探头顶上方 3 行）；
+  **滚停必产 fg2 蹲滞态**（stepActionRollRecover:503），fg2+头顶遮挡时移动/跳跃输入**全聋**
+  （PlayerActor:600,690），蹲射 fg9/28 播完回 fg2 死循环——y424 板东段是 fg2 锁死区。
+- 站跳（fg14）才有二段窗口；**走路中起跳无水平分量**（「冲刺跳」实为 vault type3 的 fg35）；
+  **空中方向键完全无效**；水平漂移唯一来源=**二段后 targetVelX=5px/f**（stepActionAirborne:456）；
+  **二段会杀 vault/抓沿**（canJump=false → updateVaultMotion:1133 直接 return）；
+  空中 probeVault 设过 vaultTarget 也禁二段（handleInputJump:729 条件）→「离墙 26px」的真机理。
+- `handleInputUp` 的 snapToLedge(0) **任何时候按 Up 都探抓**（不走被二段锁死的 updateVaultMotion）
+  ——JLU/JRU 宏「跳+按住 Up」的真义；抓梯判定=头行 tile==4（单行窗口）。
+- 跳跃实测：单跳 23px；二段 d=1/2/3 = 41/46/43px。地面 vault（probeVault fall-through）窗口
+  =沿顶距脚 24-39px（hitHeight 3-4 行）+沿上沿后空；48px 台阶（y320 台、y336 罩板→y304）恰在窗内。
+- 滚：固定 6 步 48px 动程+惯性；起滚有 1 帧走路惯性 (+8px)；滚中 release 一周期停、按住 Down 续滚；
+  走停惯性滑步 5-8px（policy 须提前一帧松键，见 harness `walkTo`）。
+- **godmode「hp=10 却 ui=18」悬案结案**：showResult(false) 仅两调用点——死亡链
+  （PlayerActor:318 health≤0→fg3→fg4→:535）与 **runCutsceneScene6 剧情杀**（LevelScene:771，
+  player.kill() 后 step3 强制判负，与 hp 无关）。且每帧粒度的锁血挡不住**同一 paint 内**
+  health≤0→fg3 的状态机转移（死亡动画锁进后回血只是假象）——「intra-paint 死亡」假说证实。
+
+**④ 本 session 可复现产出**：godmode 位置门控 policy 稳定推进 15 个 phase 到墙顶 (534,240)（F614），
+含自动爬山（站跳 vault 重试）、滚穿悬柱、爬梯 fg22 翻上、y304 vault 等全部已证原语——但 16 不可达。
+
+**⑤ 🔴 卡点定性与下一步处方（如实）**：record() 世界内纯几何+已证机制的可达集已穷尽（含 150+ 组合
+网格搜索与逐格 tileAt 推演），16 不在其中。两个世界 tile 静态相同 → 上节 sim 世界若真达 16，
+其路线必然利用了**非几何位移**（敌人击退 fg5 位移/手雷爆推等，搜索时被 best-first 无意利用）。
+下一步正解：**在 record() 内重建带击退建模的搜索**（工程量=重建上节 best-first 基建于 record() 之上），
+或先给两驱动器做逐帧世界态 diff 定位 F119 分岔根因（消除分岔后上节宏带即可直接复放）。
+夹具（regress/game2-beat-level2.txt）**仍未落地**；`pnpm verify` 维持 9 项。
+
 ## 残余风险（诚实标注）
 
 1. **字体度量**：oracle 与 port **都不是**真机字模。差分只能豁免该处，**无法判定谁对**。
