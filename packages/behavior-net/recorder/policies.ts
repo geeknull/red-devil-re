@@ -4,6 +4,8 @@
  * 新增 beat-level 单元时在此加一条；`recorder/cli.ts <name>` 即可重生夹具并自检。
  */
 import { LevelLoader } from "@red-devil/game1/src/LevelLoader.ts";
+import { LevelScene as G2Scene } from "@red-devil/game2/src/LevelScene.ts";
+import { PlayerActor as G2Player } from "@red-devil/game2/src/PlayerActor.ts";
 import type { KF, PolicyFn, Scenario } from "./record.ts";
 
 // keyCode（关卡态；见 GameScreen.keyCodeToAction / GameCanvas.keyToAction）
@@ -117,7 +119,324 @@ const game2FailWalkRightPolicy: PolicyFn = ({ screen }) => {
   return 5; // Normal → 走右撞敌交叉火力致死
 };
 
+
+// ── game2 关卡0 通关（LevelClear 16）────────────────────────────────────────
+// goal #1 AABB[1450,548..1470,612] scene0 sub9 → GameCanvas.showResult(true)（LevelScene:395）**直达**、
+// **无守卫**（b19=0，不必清波）。入场＝New Game（与已对拍的 game2-level 同一入口）。
+// 路线 7 段（全部用游戏自身 tileAt 实测，详见 recorder/experiments/l0-route-probe.ts）：
+//   出生(194,608) →[梯 x560]→ y528 平台 →[二段跳跨 x600-639 缺口]→ 柱顶 x672-703 →[落地板东行]
+//   →[梯 x840-855 顶头 fg22 翻上]→ y464 层 →[x1118-1126 起跳二段越柱 x1152-1167]→ y432 层
+//   →[贴墙 vault 上 y392]→[梯 x1448-1463 按 Down 下穿]→ y528 →[西缘掉落]→ goal 地板 → x1443 命中。
+// 诚实链（不锁血）关键：① 矮目标须**蹲射**（站射子弹 y≈posY-26，t5 炮台 box T-18 打不到）；
+//   ② 主动拾取 t7 回血；③ 血低时禁战斗全速冲刺；④ 挡在 goal 前的 t11(hp10,box 宽 64px 会钉住 posX)
+//   须用**手雷**（平射对磨必输）。到达终点时血剩 2。
+const K2 = { UP: 1, DOWN: 6, LEFT: 2, RIGHT: 5, FIRE: 53, RELOAD: 55, JUMPL: 49, JUMPR: 51, SOFTR: 22, GRENADE: 35 };
+interface L0Ctx { c: any; p: any; f: number; ui: number; sub: number; x: number; y: number; fg: number; hp: number }
+type L0Phase = (g: L0Ctx) => number | null | "next";
+const L0 = { phase: 0, lastHp: -1, flags: {} as Record<string, number> };
+/** 每次录制前重置（record() 可在单进程内多次调用）。 */
+function l0Reset(): void { L0.phase = 0; L0.lastHp = -1; L0.flags = {}; }
+function l0Actors(): any[] { return ((G2Scene as any).activeActors ?? []) as any[]; }
+
+function l0JumpSeq(g: L0Ctx, key: number, doubleAt: number, airKey: number | null, tag: string): number | null | "landed" {
+  const j = L0.flags[`${tag}.j`] ?? 0;
+  const air = g.fg === 14 || g.fg === 15 || g.fg === 16 || g.fg === 35 || g.fg === 17;
+  if (j < 2 && !air) { L0.flags[`${tag}.j`] = j + 1; if (j === 0) L0.flags[`${tag}.n`] = 0; return key; }
+  if (j < 2) L0.flags[`${tag}.j`] = 2;
+  if (air) {
+    if (g.fg === 14) {
+      const n = (L0.flags[`${tag}.n`] = (L0.flags[`${tag}.n`] ?? 0) + 1);
+      if (doubleAt > 0 && n === doubleAt && !L0.flags[`${tag}.d`]) { L0.flags[`${tag}.d`] = 1; return key; }
+    }
+    return airKey;
+  }
+  L0.flags[`${tag}.g`] = (L0.flags[`${tag}.g`] ?? 0) + 1;
+  if ((L0.flags[`${tag}.n`] ?? 0) > 0 || L0.flags[`${tag}.g`] >= 3) return "landed";
+  return null;
+}
+function l0ClearJump(t: string) { for (const k of ["j", "n", "d", "g"]) delete L0.flags[`${t}.${k}`]; }
+
+/** 走到 x∈[lo,hi] 并站定（带惯性预判）。 */
+function l0WalkTo(g: L0Ctx, lo: number, hi: number, tag: string): number | null | "arrived" {
+  const stop = g.fg === 0 || g.fg === 2;
+  if (stop && g.x >= lo && g.x <= hi) {
+    L0.flags[tag] = (L0.flags[tag] ?? 0) + 1;
+    return L0.flags[tag] >= 2 ? "arrived" : -1;
+  }
+  if (!stop) L0.flags[tag] = 0;
+  if (g.fg === 1) { const i = g.x + (g.p.actionHighByte === 0 ? 8 : -8); if (i >= lo && i <= hi) return -1; }
+  return g.x < ((lo + hi) >> 1) ? K2.RIGHT : K2.LEFT;
+}
+
+/** 主动威胁（会射击的敌人）：同层最近者。静态路障(11/13/17)不在此列——它们只在「卡住」时才需要清。 */
+function l0NearbyEnemy(g: L0Ctx): any {
+  let best: any = null, bd = 1e9;
+  for (const a of l0Actors()) {
+    // 打全部会射击的：1/3/4 步兵、5 炮台(发 type16 抛射,3 点重击)、11 移动机关炮、17 巡逻发射器
+    if (!a || !a.isAlive?.() || ![1, 3, 4, 5, 11, 17].includes(a.typeId)) continue;
+    const dx = (a.posX >> 10) - g.x, dy = (a.posY >> 10) - g.y;
+    if (Math.abs(dy) > 56 || Math.abs(dx) > 140) continue;   // dy 放宽：炮台常在异层轰炸
+    // 只打**前方**（或贴身 40px 内）的：否则会为身后目标反复转身，卡住推进（已踩）
+    const facingE = g.p.actionHighByte === 0;
+    if (Math.abs(dx) > 40 && (facingE ? dx < 0 : dx > 0)) continue;
+    if (Math.abs(dx) < bd) { bd = Math.abs(dx); best = a; }
+  }
+  return best;
+}
+function l0Fight(g: L0Ctx, e: any): number {
+  if (g.fg === 5 || g.fg === 6) return -1;
+  if (g.fg === 1) return -1; // 走路中开火无效（handleInputFire 要站立态）→ 先松键停步
+  const dx = (e.posX >> 10) - g.x, facingE = g.p.actionHighByte === 0;
+  if (dx > 4 && !facingE) return K2.RIGHT;
+  if (dx < -4 && facingE) return K2.LEFT;
+  if (((G2Player as any).ammoCurrent[g.p.currentWeaponIndex] ?? 0) <= 0) return K2.RELOAD;
+  // ⚠️ 站射子弹在 y≈posY-26（box T-2..B3），**矮目标打不到**：实测 t5 炮台 box T-18（占 y414-432），
+  //    站射子弹 y404-409 从其头顶 5px 飞过，连打十余次 hp1 不掉。
+  //    handleInputFire 按姿态选 fireSlot：fg0→1(站射) / fg2→2(蹲射，枪口更低) / 按 Up→0(垂直上射)。
+  //    故矮目标（boxTop > -24）先按 Down 蹲下，再开火。
+  const low = (e.boxTop ?? -32) > -24;
+  if (low && g.fg !== 2) return K2.DOWN;   // 蹲下取低弹道
+  return K2.FIRE;
+}
+
+
+/** 航点：走到 x 目标；done 判定到达。 */
+function l0Wp(g: L0Ctx, tx: number, tag: string): number {
+  return g.x < tx ? K2.RIGHT : K2.LEFT;
+}
+const L0_PHASES: { name: string; fn: L0Phase }[] = [
+  // 关卡0（New Game 入场）：goal #1 AABB[1450,548..1470,612] scene0 sub9 → showResult(true) 直达、**无守卫**。
+  // 地形（tileAt 实测）：y608 地板贯通；x672-703 柱(y528-607,80px)挡路 → 须走 y528 平台层绕过；
+  // 梯 x560(y536-607) 是上行入口；开关 #2 AABB[902,507..922,527] → 传送 tile(77,38)=(1232,608)。
+  // P0：地板东行到梯 x560
+  { name: "toLad", fn: (g) => {
+    L0.flags.ladderDir = 1;
+    if (g.x >= 556 && g.x <= 570) return "next";
+    return g.x < 556 ? K2.RIGHT : K2.LEFT;
+  } },
+  // P1：抓梯上爬 → 站上 y528 平台（x560-599）
+  { name: "upLad", fn: (g) => { L0.flags.ladderDir = 1; L0.flags.noCombat = 1; return g.y <= 532 ? "next" : K2.UP; } },
+  // P2：y528 平台层东行（跨 x600-631 缺口、过柱顶 x672-703）到 x704-727
+  { name: "eastDeck", fn: (g) => {
+    L0.flags.noCombat = 1;
+    if (g.x >= 700 && g.y <= 540) { L0.flags.noCombat = 0; return "next"; }                    // 已过缺口且仍在平台层
+    if (g.y >= 600) { void (`  [eastDeck] F${g.f} 掉回地板 @(${g.x},${g.y}) → 重来`); L0.phase = 0; l0ClearJump("gap"); L0.flags.gapDone = 0; delete L0.flags.edTakeoff; return -1; }
+    if (g.x > 604) L0.flags.gapDone = 1;   // ⚠️ 用位置判「已过缺口」，别依赖 jumpSeq 的落地信号：
+                                            //    落地瞬间若受击(fg5)会错过该信号，walkTo 便把玩家又往西带下平台（已踩）
+    if (!L0.flags.gapDone) {
+      const w = l0WalkTo(g, 588, 598, "ed");                          // 走到缺口西沿站定
+      if (w !== "arrived") return w;
+      if (L0.flags.edTakeoff === undefined) L0.flags.edTakeoff = g.x;
+      const r = l0JumpSeq(g, K2.JUMPR, 2, K2.RIGHT, "gap");             // 二段跳（漂移 5px/f）跨 41px 缺口
+      if (r === "landed") { L0.flags.gapDone = 1; l0ClearJump("gap"); return -1; }
+      return r;
+    }
+    return K2.RIGHT;                                                  // 落到 x640 平台后走过柱顶（y528 齐平）
+  } },
+  // P3：地板东行至梯 x840-855（其东 x864-895 柱高 112px 不可越）
+  { name: "toLad2", fn: (g) => {
+    L0.flags.ladderDir = 1; L0.flags.noCombat = 1;
+    if (g.x >= 846 && g.x <= 858 && g.y <= 580) return "next";
+    return g.x < 846 ? K2.RIGHT : K2.LEFT;
+  } },
+  // P4：抓梯上爬 → 顶头 y464 平台 → fg22 翻上，站 y464 层
+  { name: "upLad2", fn: (g) => { L0.flags.ladderDir = 1; L0.flags.noCombat = 1; return g.y <= 470 ? "next" : K2.UP; } },
+  // P5：y464 层东行（attr2 平台与实心柱顶齐平，一路连通）到 x1160-1167 缺口西沿
+  // P5：y464 层东行到 x1118-1126 站定，二段跳越过柱 x1152-1167（顶 y424，需 40px；二段 46px 够）
+  //     ⚠️ 起跳点必须离柱 ≥26px：贴墙起跳 probeVault 返回 type5 会**禁二段**（实测 x1142 起跳只有 23px 且零漂移）
+  { name: "east464", fn: (g) => {
+    // 只在**跳跃/空中**禁战斗（受击转身会掉下平台）；站定时允许还击，否则高层会被炮台磨死（实测）
+    L0.flags.noCombat = (g.fg === 14 || g.fg === 15 || g.fg === 16 || g.fg === 35 || g.fg === 17) ? 1 : 0;
+    if (g.y >= 560) return "next";                       // 已越柱并掉落到地板
+    // ⚠️ 锁存「已越柱」：只要到过 x≥1150 就永不再回头走。walkTo 的目标区在柱西侧，
+    //    不锁存的话越柱成功后它会立刻把玩家往西带回去（同类 bug 已第三次出现）。
+    if (g.x >= 1150) L0.flags.overPillar = 1;
+    // 柱顶继续东行到 y432 层的梯 x1448-1463（y408-479），按 Down 下穿（snapToLedge(1) 探 feet+10px 抓 attr4）
+    // → 沿梯降到 y479 → 自由落体到 goal 地板（x1280-1471 段，y480-607 全空）
+    if (L0.flags.overPillar) {
+      L0.flags.ladderDir = -1;
+      L0.flags.noCombat = 1;   // 越柱后的高层(y392/y432)段全程禁战斗：那里的 t5/t3 多为异层或矮目标，
+                               // 停下交战既打不中又延长暴露；全速通过失血更少（实测）
+
+      if (g.y >= 560) return "next";
+      // 最短下降：柱顶东行跨缺口到 y432 层(x1232-1367)，走到其西缘 x1280 掉落 → y528 平台(x1280-1311)
+      // → 再走西缘掉到 goal 地板段(x1280-1471)。比东行到梯 x1448 再折返少走 ~250px，
+      // 少挨炮台(t5 发 3 点抛射)十余次打击——诚实链的生死差别就在这段停留时长。
+      // ⚠️ 柱顶(y≈400)东侧是缺口 x1168-1231(64px)，走过去会掉到 y528 的 x1152-1247——
+      //    那是柱 x1248-1279(88px) 的**西**侧＝死路。必须在柱顶东缘二段跳过缺口，落 y432 层 x1232+。
+      if (g.y <= 440 && g.x >= 1140 && g.x < 1232 && !L0.flags.gapOK) {
+        L0.flags.noCombat = 1;
+        const rg = l0JumpSeq(g, K2.JUMPR, 1, K2.RIGHT, "gp");
+        if (rg === "landed") { l0ClearJump("gp"); return -1; }
+        return rg;
+      }
+      if (g.x >= 1232) L0.flags.gapOK = 1;
+      // ⚠️ 曾在此加「后退 26px 再二段跳」上 y392——**反而破坏了链**：实测原版靠**贴墙 vault**
+      //    （fg17→fg35，probeVault type2/3 把玩家抛上 y387）过这一段。
+      //    **vault 要贴墙、二段要离墙 ≥26px，两者条件相反**——把玩家拉远就两头落空。已删除，勿再加。
+      if (g.y >= 500) { L0.flags.noCombat = 1; L0.flags.rushWest = 1; return K2.LEFT; }
+      if (g.x >= 1448 && g.x <= 1462) return K2.DOWN;        // y432 层梯 x1448-1463：按 Down 下穿
+      return g.x < 1448 ? K2.RIGHT : K2.LEFT;
+    }
+    const w = l0WalkTo(g, 1118, 1126, "e4");
+    if (w !== "arrived") return w;
+    const r = l0JumpSeq(g, K2.JUMPR, 1, K2.RIGHT, "e4j");
+    if (r === "landed") { l0ClearJump("e4j"); void (`  [east464] F${g.f} 越柱失败 落@(${g.x},${g.y}) → 重试`); return -1; }
+    return r;
+  } },
+  // P6：落 goal 地板段（x1280-1471）后东行进 goal AABB[1450,548..1470,612]（玩家 y608 身体 y573-608 相交 ✓）
+  { name: "toGoal", fn: (g) => {
+    // 最后一段：goal 地板 x1280-1471 冲刺。禁战斗、不绕路拾取——血低时停下交战只会延长暴露，
+    // 全速东行 ~110px（约 14 帧）反而更可能活到触发点。
+    L0.flags.noCombat = 1; L0.flags.rushWest = 0;
+    if (g.x >= 1440) { void (`  [goal 区] F${g.f} @(${g.x},${g.y})`); return "next"; }
+    return K2.RIGHT;
+  } },
+  { name: "hold", fn: () => -1 },
+];
+
+const game2Level0Policy: PolicyFn = ({ screen, frame }) => {
+  const c: any = screen;
+  const p: any = c.player;
+  const g: L0Ctx = {
+    c, p, f: frame, ui: c.uiState, sub: c.scene?.subState ?? -1,
+    x: p ? p.posX >> 10 : -1, y: p ? p.posY >> 10 : -1,
+    fg: p ? p.frameGroupIndex : -1, hp: p ? p.health : -1,
+  };
+  if (p && L0.lastHp >= 0 && g.hp < L0.lastHp) L0.flags.hurtAt = frame;
+  if (p) L0.lastHp = g.hp;
+    if (p && (p as any).switchPending) L0.flags.armed = 1;
+    if (g.ui === 22) return K2.SOFTR;
+    if (g.ui !== 10) return -1;
+    if (g.sub === 4) return K2.FIRE;
+    if (g.sub !== 0 && g.sub !== 5) return null;
+    if (L0.flags.dead) return -1;
+    // 路障清除：t11/t13/t17 未摧毁时（fg 1-3，成残骸后 fg=4/layer=10/box 归零）会把玩家 posX
+    // 钉在其边缘（PlayerActor:993-1001）→ 前方 48px 内有活路障就停步开火，否则照常推进。
+    // ⚠️ 判据必须是「路障是否仍挡路」，不能用「玩家是否移动」——后者会与「停步开火」互锁（已踩）。
+    if (p) {
+      const facingE = p.actionHighByte === 0;
+      const block = l0Actors().find((a: any) => {
+        if (!a || !a.isAlive?.() || ![11, 13, 17].includes(a.typeId)) return false;
+        if (a.frameGroupIndex >= 4 || a.frameGroupIndex <= 0) return false; // 已成残骸/未激活
+        const dx = (a.posX >> 10) - g.x, dy = (a.posY >> 10) - g.y;
+        if (Math.abs(dy) > 40) return false;
+        return facingE ? dx > 0 && dx < 48 : dx < 0 && dx > -48;
+      });
+      // ⚠️ 仅当**确实挡住**（位置不变 ≥6 帧）才停步清障：某些机关(t17 巡逻发射器)在附近但不挡路，
+      //    无条件停步会与推进死锁（已踩：t17@592 停 2000+ 帧且打不中）。
+      const blkStuck = g.x === L0.flags.bX ? (L0.flags.bN = (L0.flags.bN ?? 0) + 1) : (L0.flags.bX = g.x, L0.flags.bN = 0);
+      if (block && (L0.flags.bN ?? 0) >= 6) {
+        if (!L0.flags.blockSaid) { L0.flags.blockSaid = 1; void (`  [路障] F${frame} t${block.typeId}@${block.posX >> 10} hp=${block.hp ?? block.health} → 停步清障`); }
+        if (g.fg === 1) return -1;
+        if (g.fg === 0 || g.fg === 2) {
+          // 高血路障（t11 移动机关炮 hp10，挡在 goal 前且会对射）优先用手雷：平射逐发磨它，
+          // 血少时对射必输（实测到达时仅 5 血，被 10 血的它磨死在 x1374，距 goal 触发点差 69px）。
+          const bhp = block.hp ?? block.health ?? 0;
+          if (bhp > 3 && ((G2Player as any).ammoCurrent[2] ?? 0) > 0) return K2.GRENADE;
+          if (((G2Player as any).ammoCurrent[p.currentWeaponIndex] ?? 0) <= 0) return K2.RELOAD;
+          return K2.FIRE;
+        }
+        return null;
+      }
+      L0.flags.blockSaid = 0;
+      // 爬梯态（reserved&2 / fg18-21）：方向键在梯上不推进，只能按 Up/Down 沿梯移动。
+      // 方向由当前 phase 通过 L0.flags.ladderDir 声明（1=上爬 / -1=下爬），默认下爬脱离。
+      // ⚠️ 必须在脱困器之前 return：否则脱困器会在爬梯态发跳键把玩家甩下梯（已踩）。
+      if ((p.reserved & 2) !== 0) {
+        const dir = L0.flags.ladderDir ?? -1;
+        if (!L0.flags.ladSaid) { L0.flags.ladSaid = 1; void (`  [梯] F${frame} @(${g.x},${g.y}) → ${dir > 0 ? "上" : "下"}爬`); }
+        return dir > 0 ? K2.UP : K2.DOWN;
+      }
+      L0.flags.ladSaid = 0;
+
+      // ── 统一脱困器 ────────────────────────────────────────────────────────
+      // 卡死判据＝位置不变（不看速度：fg0/fg2 交替时 targetVelX=0，用速度判会漏，已踩）。
+      // 两种障碍需要**不同**手段，故按计数在两模式间轮换（只用其一必在另一种前死循环，已踩）：
+      //   跳模式＝probeVault/空中攀沿（24-39px 台阶、48-56px 墙沿）——⚠️ fg2 时跳跃输入聋
+      //            （handleInputJump 对 fg2 只 setAction(0) 不起跳），故 fg2 先转 fg0 再跳；
+      //   滚模式＝翻滚 fg23 低姿态（穿 32px 净空的唯一方式）。
+      // ⚠️ 判据必须容忍 ±8px 抖动：受击(fg5/6)会把玩家在 x1398↔1406 之间推来推去，
+      //    用「位置严格相等」会让计数不断归零 → 脱困器迟迟不触发 vault → 在原地被磨掉 6 血（实测）。
+      if (Math.abs(g.x - (L0.flags.uX ?? -999)) > 8) { L0.flags.uN = 0; L0.flags.uX = g.x; L0.flags.uSaid = 0; }
+      const uN = (L0.flags.uN = (L0.flags.uN ?? 0) + 1);
+      if (uN >= 8) {
+        // noRoll：某些段（如顶层楼板）滚会按 Down 下穿梯孔掉层 → 只许跳
+        const jumpMode = L0.flags.noRoll ? true : Math.floor((uN - 8) / 30) % 2 === 0;
+        if (!L0.flags.uSaid) { L0.flags.uSaid = 1; void (`  [脱困] F${frame} @(${g.x},${g.y}) fg${g.fg} → ${jumpMode ? "跳" : "滚"}模式`); }
+        if (jumpMode) {
+          if (g.fg === 1) return -1;  // ⚠️ 走路撞墙态必须先松键转 fg0，否则跳键不发、原地磨（已踩）
+          // ⚠️ 必须走 jumpSeq 并带二段（doubleAt=2）：单跳只有 23px，24-46px 的障碍全过不去；
+          //    二段 46px + 5px/f 漂移才能越柱。此前 doubleAt=0 是「脱困器从不二段」的真 bug。
+          const rj = l0JumpSeq(g, facingE ? K2.JUMPR : K2.JUMPL, 1, facingE ? K2.RIGHT : K2.LEFT, "un");
+          if (rj === "landed") { l0ClearJump("un"); return -1; }
+          return rj;
+        }
+        if (g.fg === 23) return -1;              // 滚中 release，一周期自停
+        if (g.fg === 0 || g.fg === 1 || g.fg === 2) return K2.DOWN;
+        return null;
+      }
+    }
+
+    // 战斗拦截：**伤害触发式**——平时推进优先，最近 80 帧内挨过打才反击。
+    // 理由：不挡路的敌人（t5 炮台/t3 步兵）若无条件交战，会与推进互锁（已踩：x566 僵持 1000+ 帧）。
+    // 另：贴身 <20px 打不中（子弹自枪口生成时已越过目标，实测 t5@-6px hp1 打 180 帧不掉）→ 先拉开。
+    // noCombat：窄平台/跨缺口段禁用交战——受击后转身会直接走下平台（已踩：F318 落 x648 后转西掉落）
+    // 主动拾取回血物 t7（关卡0 在 x1172/1222/1296 各放一个）：血低于 6 时绕过去捡。
+    // 设计者布置的补给是诚实链的一部分——实测自动碰到时能回满，主动捡可续命过高层炮台区。
+    // ⚠️ rushWest 段曾抑制拾取，结果把**顺路**的 t7@(1296,528) 跳过了 → 到 goal 地板只剩 5 血，
+    //    打不过守在 x1402 的 t11 移动机关炮(hp10，box 宽 64px，会钉住 posX)。顺路补给必须捡。
+    if (p && g.hp <= 9 && (g.fg === 0 || g.fg === 1 || g.fg === 2)) {
+      let hp7: any = null, bd = 1e9;
+      for (const a of l0Actors()) {
+        if (!a || !a.alive || a.typeId !== 7) continue;
+        const dx = (a.posX >> 10) - g.x, dy = (a.posY >> 10) - g.y;
+        if (Math.abs(dy) > 20 || Math.abs(dx) > 130) continue;
+        if (Math.abs(dx) < bd) { bd = Math.abs(dx); hp7 = a; }
+      }
+      if (hp7) {
+        const dx = (hp7.posX >> 10) - g.x;
+        if (Math.abs(dx) > 6) return dx > 0 ? K2.RIGHT : K2.LEFT;
+      }
+    }
+    // 地板段主动清怪（前方同层有敌就打完再走）；窄平台/爬梯段由 phase 置 noCombat 跳过。
+    // 之所以不用「伤害触发式」：诚实链下等挨打再反击已经来不及（实测 x470 连掉 4 血）。
+    if (!L0.flags.noCombat &&
+        (g.fg === 0 || g.fg === 1 || g.fg === 2 || g.fg === 7 || g.fg === 9 || g.fg === 5 || g.fg === 6)) {
+      const e = l0NearbyEnemy(g);
+      if (e) {
+        const dx = (e.posX >> 10) - g.x;
+        // ⚠️ 曾在贴身(|dx|<20)时「先后退再打」——**造成震荡**：phase 要东、战斗要西，互相拉扯，
+        //    玩家一路倒退到 x1001 卡死。t5 是固定炮台且不会钉住玩家（只有 t11/t13/t17 会），
+        //    直接推进挨一两下更划算。已删除，勿再加。
+        if (Math.abs(dx) >= 20) return l0Fight(g, e);
+      }
+    }
+    for (let h = 0; h < L0_PHASES.length + 1; h++) {
+      const ph = L0_PHASES[L0.phase]; if (!ph) return -1;
+      const r = ph.fn(g);
+      if (r === "next") { L0.phase++; void (`  [phase] F${frame} → ${L0_PHASES[L0.phase]?.name ?? "END"} @(${g.x},${g.y})`); continue; }
+      return r;
+    }
+  return -1;
+};
+
 export const SCENARIOS: Record<string, Scenario> = {
+  "game2-beat-level0": {
+    name: "game2-beat-level0",
+    game: 2,
+    saveCsv: "0,0,1,0,0",
+    seed: 54321,
+    frames: 900,
+    fixed: [
+      { frame: 100, code: 53, down: true }, { frame: 101, code: 53, down: false }, // 菜单→新游戏
+      { frame: 130, code: 22, down: true }, { frame: 131, code: 22, down: false }, // 跳过开场过场
+    ],
+    policyStart: 133,
+    policy: (ctx) => { if (ctx.frame === 133) l0Reset(); return game2Level0Policy(ctx); },
+    expectStates: [10, 16], // InGame → LevelClear
+    playingState: 10,
+  },
   "game2-fail-level2": {
     name: "game2-fail-level2",
     game: 2,
@@ -148,6 +467,15 @@ export const SCENARIOS: Record<string, Scenario> = {
 };
 
 export const FIXTURE_HEADER: Record<string, string> = {
+  "game2-beat-level0":
+    "game2 关卡0 完整通关：New Game → 跳伞开场 → 7 段路线抵达 goal → LevelClear(16) 结算屏\n" +
+    "\n" +
+    "**game2 首次覆盖 LevelClear(16)**（此前 game2 只对拍过 LevelFailed(18)）。见 coverage/game2-beat-level0.cover。\n" +
+    "选关卡0＝其 goal(scene0 sub9) **直达 showResult(true)** 且 **无守卫**(b19=0)，入场与已对拍的 game2-level 同一入口。\n" +
+    "诚实链（不锁血）：矮目标蹲射 / 主动拾 t7 回血 / 血低禁战斗冲刺 / 对 goal 前的 t11(hp10) 用手雷；抵达时血剩 2。\n" +
+    "由 packages/behavior-net/recorder 从源码可重生：`node --experimental-transform-types packages/behavior-net/recorder/cli.ts game2-beat-level0 --out <path>`。\n" +
+    "路线与机制 file:line 钉死于 docs/jvm-oracle-保真审计.md；探针见 recorder/experiments/l0-route-probe.ts。\n" +
+    "跑法：packages/jvm-oracle/diff.sh --script regress/game2-beat-level0.txt 2",
   "game2-fail-level2":
     "game2 关卡2 LevelFailed(18)：Continue 跳关卡2 → 过开场简报 → 走右撞敌交叉火力致死 → LevelFailed 结算屏\n" +
     "\n" +
