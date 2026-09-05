@@ -797,6 +797,63 @@ harness 固化于 `packages/behavior-net/recorder/experiments/l2-route-probe.ts`
 或先给两驱动器做逐帧世界态 diff 定位 F119 分岔根因（消除分岔后上节宏带即可直接复放）。
 夹具（regress/game2-beat-level2.txt）**仍未落地**；`pnpm verify` 维持 9 项。
 
+### ⭐ 本 session 续（2026-08-16）：字体度量洞已修（解锁中文排版对拍）+ 六关侦察 + L1/L4 深度地形
+
+**① 修掉 oracle 的第二个「两侧不共享编造值」洞——字体度量**（commit 见分支 feat/game2-beat-level-16）。
+与此前「两侧不共享时钟」完全同构：真机字模缺失是固有盲区，两侧**都只能编造**，但「都在编造」
+≠「可以各编各的」。游戏 `drawWrappedLines` 按 `stringWidth` 决定换行断点，两侧编造值不同 →
+同一段文本切成不同的行 → op 流分歧。实测（L4 开场 MissionDialog）：
+`oracle drawStr [嘿！这家伙怎么还在动？]`（汉字 6px，11 字一行）vs `port drawStr [嘿！这家伙怎么还在]`（汉字 13px，10 字换行）。
+修法＝oracle 平台桩 `javax/microedition/lcdui/Font.java` 逐值复刻 `j2me-shim/src/Font.ts`
+（CJK 全宽/ASCII 半宽、getHeight=px+1、getBaselinePosition=px-2、getFont 按 (face,style,size) 分档缓存）。
+**改动只限 oracle 自备平台桩，原版 jar 分毫未动**。修后同一探针 27769 op 全绿，`pnpm verify` 9/9 无回归
+（现有夹具文本用固定坐标绘制，不依赖 stringWidth，故此前「两侧同为 6px」的巧合一致与修后一致同时成立）。
+⚠️ 仍**无法判定谁对**（残余风险 #1 原样保留），但「结构性不可对拍」降级为「可对拍，两侧同为编造值」——
+**此前审计把它归因为「字体度量盲区、工程不可解」是根因归属错误**（前提对、推论错，与时钟洞同一失效模式）。
+
+**② 六关侦察表**（`recorder/experiments/l-recon-levels.ts`，运行时 dump 触发器表 + goal 归宿）：
+
+| 关 | 开场 | goal 触发器 | goal 归宿 | 守卫 |
+|---|---|---|---|---|
+| L1 | 干净(enterBriefing) | #3 scene1 sub9 AABB[119,408..329,520] | →MissionDialog→case1→sub2→`showResult(true)`(:434) | actors[22]，由**同 AABB** 战斗波生成 |
+| L2 | 干净 | #3 scene2 sub9 | 直达 `showResult(true)`(:505) | actors[30]=t21 抓取型 |
+| L3 | 🔴有 MissionDialog | #5 scene3 sub9 | 直达(:547) | actors[44]=t21 hp10 已在场 |
+| L4 | 🔴有 MissionDialog | #3 scene4 sub9 AABB[598,262..745,354] | 直达(:582) | actors[46] 未生成 |
+| L5 | 🔴有 MissionDialog | **无 sub9** | — | — |
+| L6 | 🔴有 | 仅 1 触发器 | 站桩即 ui=18（Scene6 剧情杀） | — |
+
+（MissionDialog 一列在 ① 之后已不再是排除项，仅作记录。）
+
+**③ 新机制钉死（file:line 级，全部实测）**——通用于所有关：
+- **实体路障**：t11 MobileGunEmplacement / t13 DestructibleConsole / t17 PatrolLauncher 撞上会把玩家
+  `posX` **钉在其边缘**（`PlayerActor:993-1001` onCollide），必须打掉才能过；t13 hp≤0 后走 fg3 销毁动画
+  → fg4 + layer=10 + box 归零才真正不挡（`BossActor:309-340`）。**hp=0 ≠ 立即让路**。
+- **血量字段分家**：`EnemyActor.hp`（:49）vs `BossActor/PlayerActor.health` —— 读错字段会看到 `undefined` 而误判打不中。
+- **贴身打不中**：子弹自枪口生成时已越过目标，实测 t5(hp1)@-6px 连打 180 帧不掉血 → 交战需 |dx|≥20。
+- **走路态开火无效**：`handleInputFire` 要站立态，fg1 时按 Fire 不出弹 → 必须先松键停步。
+- **fg2 蹲滞聋态**：滚停后头顶被挡（`isFootOnGround` 实为**头顶净空检查**，:1336）→ fg2，此时
+  **跳跃输入也聋**（`handleInputJump` 对 fg2 只 `setAction(0)` 不起跳）→ 需先转 fg0 再跳，或改用翻滚。
+- **爬梯态方向键不推进**：`reserved&2` 时只有 Up/Down 有效。
+- **玩家被相机视口钳制**：`PlayerActor:240-250` 把玩家夹在 `cameraX+4 .. cameraX+viewportWidth-4`。
+- **梯顶 fg22 翻上对 attr1 实心行同样有效**（此前只在 attr2 单向板上验证过）：L1 实测 y384 楼板的梯
+  x520-535 爬到 y264 顶头 → fg22 → `posY-=8` → 站上 **y256 实心楼板顶面**。
+- **受击无水平击退**：`takeDamage`（:1012）只切动作并 `targetVelX=0` ——「用敌人击退位移绕过几何」这条
+  假说**就玩家受击而言不成立**（爆炸推力另说，未验）。
+- **tileAt 走 `camera.sampleCollision`**（`ActorBase:509`）形式上依赖相机，但已实测「出生时远处采样 ==
+  玩家抵达后现场采样」（L1 x552-584 两次采样逐值相同）→ 出生快照可信，**排除**「参照物时点不同源」的怀疑。
+
+**④ 🔴 L1/L4 与 L2 同构：goal 区域被几何隔断（record() 世界，用已证机制不可达）**
+- L4：goal 腔体 (x592-751,y256-351) 四面封闭；楼板层东行最远 x566（右缘 575 < AABB 左边 598，**差 23px**），
+  被 x576-591 贯通柱（天花板 y232→楼板 y352）封死。已打通「底层清 4 个 t13 路障 → 开关#1 → 传送 (240,352)
+  → 滚穿 32px 净空」全链，卡在最后一堵墙。
+- L1：goal 大厅（y416-511 西部）唯一入口是 y384 楼板 x576-671 的洞，只能从东侧进；而
+  x192-207 墙贯通 y32-127（隔断顶层东段）、x560-575 墙贯通 **y152-400 无缝**（隔断 y256 甲板与 y384 楼板东段）。
+  已打通「梯孔下穿 → y256 西段 → 坠 y384 → 梯 x520-535 顶头 fg22 翻上 y256 甲板」全链，卡在 x550。
+- **三关同构不可达 + 原版必然可通关 ⇒ 存在尚未识别的通用机制**（认知缺口，如实标注）。已排除：
+  受击击退（③）、参照物时点不同源（③）。剩余候选：手雷/爆炸推力位移、某种未试的输入组合、
+  或跳关入口（Continue）与正常流程入口的状态差异。**这是下一单元最该先攻的问题——
+  它比任何单关路线都上游：解决它，L1/L2/L4 三条链可能同时打通。**
+
 ## 残余风险（诚实标注）
 
 1. **字体度量**：oracle 与 port **都不是**真机字模。差分只能豁免该处，**无法判定谁对**。
