@@ -31,6 +31,16 @@
  * 用法：node --experimental-transform-types packages/behavior-net/recorder/experiments/l0-route-probe.ts \
  *         --frames 3000 --god --nocombat --e4d 1        # ← 复现 final=16
  *       去掉 --god --nocombat 即诚实链（当前 final=18）。
+ * ── 诚实链进展（2026-08-16 本轮末）────────────────────────────────────────────
+ * 去 godmode 后**稳定推进到 goal 地板 x1342-1356**，距触发点 x1443 差 ~90px 血耗尽（final=18）。
+ * 相比本轮初的「死在 x1094」已前进 ~260px。三条使之成立的机制发现：
+ *   ⭐ **矮目标必须蹲射**：`handleInputFire` 按姿态选 fireSlot（fg0→1 站射 / fg2→2 蹲射 / 按 **Up**→0 垂直上射
+ *      / fg25→3 斜下射）。实测站射子弹 box[T-2,B3] 落在 y≈posY-26，而 t5 炮台 box[T-18,B0] 只占 posY-18..posY
+ *      → **子弹从其头顶 5-8px 飞过**，连打十余次 hp1 不掉。蹲下(fg2)取低弹道才打得中。
+ *   ⭐ 主动拾取 t7 回血（关卡0 在 x1172/1222/1296 各一个）——实测能从 4 血回到 9，是过高层炮台区的关键。
+ *   ⭐ 血低时**禁战斗全速冲刺**优于停下交战：每次受击硬直都在延长暴露。
+ * 剩余失血大头：y392 层 x1406 处（8px 台阶贴脸 → probeVault type5 禁二段且零漂移 → 原地磨，连掉 6 血）。
+ * 下一步＝解决 x1406 卡点（拉开 ≥26px 再跳，或换路线绕过 y392 层），预计即可打通诚实链。
  */
 import { record, type PolicyCtx, type Scenario } from "../record.ts";
 import { LevelScene } from "../../../game2/src/LevelScene.ts";
@@ -102,6 +112,12 @@ function fight(g: C, e: any): number {
   if (dx > 4 && !facingE) return K.RIGHT;
   if (dx < -4 && facingE) return K.LEFT;
   if (((PlayerActor as any).ammoCurrent[g.p.currentWeaponIndex] ?? 0) <= 0) return K.RELOAD;
+  // ⚠️ 站射子弹在 y≈posY-26（box T-2..B3），**矮目标打不到**：实测 t5 炮台 box T-18（占 y414-432），
+  //    站射子弹 y404-409 从其头顶 5px 飞过，连打十余次 hp1 不掉。
+  //    handleInputFire 按姿态选 fireSlot：fg0→1(站射) / fg2→2(蹲射，枪口更低) / 按 Up→0(垂直上射)。
+  //    故矮目标（boxTop > -24）先按 Down 蹲下，再开火。
+  const low = (e.boxTop ?? -32) > -24;
+  if (low && g.fg !== 2) return K.DOWN;   // 蹲下取低弹道
   return K.FIRE;
 }
 
@@ -161,11 +177,25 @@ const PHASES: { name: string; fn: PhaseFn }[] = [
     // → 沿梯降到 y479 → 自由落体到 goal 地板（x1280-1471 段，y480-607 全空）
     if (st.flags.overPillar) {
       st.flags.ladderDir = -1;
+      st.flags.noCombat = 1;   // 越柱后的高层(y392/y432)段全程禁战斗：那里的 t5/t3 多为异层或矮目标，
+                               // 停下交战既打不中又延长暴露；全速通过失血更少（实测）
+
       if (g.y >= 560) return "next";
       // 最短下降：柱顶东行跨缺口到 y432 层(x1232-1367)，走到其西缘 x1280 掉落 → y528 平台(x1280-1311)
       // → 再走西缘掉到 goal 地板段(x1280-1471)。比东行到梯 x1448 再折返少走 ~250px，
       // 少挨炮台(t5 发 3 点抛射)十余次打击——诚实链的生死差别就在这段停留时长。
-      if (g.y >= 500) return K.LEFT;                        // y528 平台：往西走出西缘 x1344 掉落
+      // ⚠️ 柱顶(y≈400)东侧是缺口 x1168-1231(64px)，走过去会掉到 y528 的 x1152-1247——
+      //    那是柱 x1248-1279(88px) 的**西**侧＝死路。必须在柱顶东缘二段跳过缺口，落 y432 层 x1232+。
+      if (g.y <= 440 && g.x >= 1140 && g.x < 1232 && !st.flags.gapOK) {
+        st.flags.noCombat = 1;
+        const rg = jumpSeq(g, K.JUMPR, argNum("--gd", 1), K.RIGHT, "gp");
+        if (rg === "landed") { clearJump("gp"); return -1; }
+        return rg;
+      }
+      if (g.x >= 1232) st.flags.gapOK = 1;
+      // y528 平台(x1344-1471)：东端接墙(x1472-1503)出不去，**只能往西走出西缘 x1344** 掉到 goal 地板。
+      // 此段禁战斗且不理拾取：血低时每次受击硬直都在延长暴露，坚决西行反而活得下来。
+      if (g.y >= 500) { st.flags.noCombat = 1; st.flags.rushWest = 1; return K.LEFT; }
       if (g.x >= 1448 && g.x <= 1462) return K.DOWN;        // y432 层梯 x1448-1463：按 Down 下穿
       return g.x < 1448 ? K.RIGHT : K.LEFT;
     }
@@ -177,7 +207,9 @@ const PHASES: { name: string; fn: PhaseFn }[] = [
   } },
   // P6：落 goal 地板段（x1280-1471）后东行进 goal AABB[1450,548..1470,612]（玩家 y608 身体 y573-608 相交 ✓）
   { name: "toGoal", fn: (g) => {
-    st.flags.noCombat = 0;
+    // 最后一段：goal 地板 x1280-1471 冲刺。禁战斗、不绕路拾取——血低时停下交战只会延长暴露，
+    // 全速东行 ~110px（约 14 帧）反而更可能活到触发点。
+    st.flags.noCombat = 1; st.flags.rushWest = 0;
     if (g.x >= 1440) { say(`  [goal 区] F${g.f} @(${g.x},${g.y})`); return "next"; }
     return K.RIGHT;
   } },
@@ -307,6 +339,21 @@ const scn: Scenario = {
     // 理由：不挡路的敌人（t5 炮台/t3 步兵）若无条件交战，会与推进互锁（已踩：x566 僵持 1000+ 帧）。
     // 另：贴身 <20px 打不中（子弹自枪口生成时已越过目标，实测 t5@-6px hp1 打 180 帧不掉）→ 先拉开。
     // noCombat：窄平台/跨缺口段禁用交战——受击后转身会直接走下平台（已踩：F318 落 x648 后转西掉落）
+    // 主动拾取回血物 t7（关卡0 在 x1172/1222/1296 各放一个）：血低于 6 时绕过去捡。
+    // 设计者布置的补给是诚实链的一部分——实测自动碰到时能回满，主动捡可续命过高层炮台区。
+    if (p && !st.flags.rushWest && g.hp <= 6 && (g.fg === 0 || g.fg === 1 || g.fg === 2)) {
+      let hp7: any = null, bd = 1e9;
+      for (const a of actors()) {
+        if (!a || !a.alive || a.typeId !== 7) continue;
+        const dx = (a.posX >> 10) - g.x, dy = (a.posY >> 10) - g.y;
+        if (Math.abs(dy) > 20 || Math.abs(dx) > 90) continue;
+        if (Math.abs(dx) < bd) { bd = Math.abs(dx); hp7 = a; }
+      }
+      if (hp7) {
+        const dx = (hp7.posX >> 10) - g.x;
+        if (Math.abs(dx) > 6) return dx > 0 ? K.RIGHT : K.LEFT;
+      }
+    }
     // 地板段主动清怪（前方同层有敌就打完再走）；窄平台/爬梯段由 phase 置 noCombat 跳过。
     // 之所以不用「伤害触发式」：诚实链下等挨打再反击已经来不及（实测 x470 连掉 4 血）。
     if (!args.includes("--nocombat") && !st.flags.noCombat &&
@@ -314,6 +361,16 @@ const scn: Scenario = {
       const e = nearbyEnemy(g);
       if (e) {
         const dx = (e.posX >> 10) - g.x;
+        // 贴身(|dx|<20)：子弹自枪口生成时已越过目标 → 既打不到又在挨打（实测一次丢 3 血）。
+        // 先**后退**拉开到 ≥24px 再打。
+        if (Math.abs(dx) < 20 && Math.abs((e.posY >> 10) - g.y) <= 24 && (g.fg === 0 || g.fg === 1 || g.fg === 2)) {
+          return dx > 0 ? K.LEFT : K.RIGHT;
+        }
+        if (args.includes("--fdbg") && g.x > 1200) console.log(`  [fight] F${frame} me(${g.x},${g.y})fg${g.fg} → t${e.typeId}@(${e.posX >> 10},${e.posY >> 10})hp${e.hp ?? e.health} dx=${dx} dy=${(e.posY >> 10) - g.y} key=${Math.abs(dx) >= 20 ? fight(g, e) : "近身跳过"}`);
+        if (args.includes("--bdbg") && g.x > 1240 && g.y === 432) {
+          const bs = actors().filter((a: any) => a && a.alive && a.typeId === 10);
+          console.log(`  [box] F${frame} me(${g.x},${g.y})box[T${p.boxTop},B${p.boxBottom}] t5@(${e.posX >> 10},${e.posY >> 10})box[L${e.boxLeft},R${e.boxRight},T${e.boxTop},B${e.boxBottom}] 子弹=${bs.map((b: any) => `(${b.posX >> 10},${b.posY >> 10})box[T${b.boxTop},B${b.boxBottom}]`).join(" ")}`);
+        }
         if (Math.abs(dx) >= 20) return fight(g, e);
       }
     }
