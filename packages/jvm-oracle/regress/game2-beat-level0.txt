@@ -1,4 +1,4 @@
-# game2 关卡0 完整通关：New Game → 跳伞开场 → 7 段路线抵达 goal → LevelClear(16) 结算屏
+# game2 关卡0 完整通关：New Game → 跳伞开场 → 7 段路线抵达 goal → LevelClear(16) → 任务二 → 暂停菜单继续 → 任务二
 # 
 # **game2 首次覆盖 LevelClear(16)**（此前 game2 只对拍过 LevelFailed(18)）。见 coverage/game2-beat-level0.cover。
 # 选关卡0＝其 goal(scene0 sub9) **直达 showResult(true)** 且 **无守卫**(b19=0)，入场与已对拍的 game2-level 同一入口。
@@ -7,7 +7,7 @@
 # 路线与机制 file:line 钉死于 docs/jvm-oracle-保真审计.md；探针见 recorder/experiments/l0-route-probe.ts。
 # 跑法：packages/jvm-oracle/diff.sh --script regress/game2-beat-level0.txt 2
 seed=54321
-frames=900
+frames=1060
 save=0,0,1,0,0
 100,53,1
 101,53,0
@@ -718,3 +718,21 @@ save=0,0,1,0,0
 897,5,0
 898,5,0
 899,5,0
+900,22,1
+901,5,0
+935,22,1
+936,5,0
+950,5,1
+960,5,0
+970,21,1
+971,5,0
+975,6,1
+976,5,0
+980,6,1
+981,5,0
+985,53,1
+986,5,0
+1020,22,1
+1021,5,0
+1035,5,1
+1045,5,0

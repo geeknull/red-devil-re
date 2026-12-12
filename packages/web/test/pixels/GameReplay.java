@@ -24,8 +24,10 @@ public final class GameReplay {
 
     private static void run(String[] args) throws Exception {
         int[] frames = Arrays.stream(args[0].split(",")).mapToInt(Integer::parseInt).toArray();
-        int expectedState = Integer.parseInt(args[1]);
+        int length = Integer.parseInt(args[1]);
         boolean first = args[2].equals("1");
+        int[] settlements = args[3].isEmpty() ? new int[0]
+            : Arrays.stream(args[3].split(",")).mapToInt(Integer::parseInt).toArray();
         int width = 176, height = first ? 208 : 204;
         MobilePlatform.isLibretro = true;
         Mobile.setPlatform(new MobilePlatform(width, height), () -> {});
@@ -36,11 +38,13 @@ public final class GameReplay {
         Mobile.sound = false;
 
         try (Scanner input = new Scanner(Path.of("input.txt"));
+             var states = Files.newBufferedWriter(Path.of("states.csv"));
              var out = new BufferedOutputStream(Files.newOutputStream(Path.of("frames.rgb")))) {
             long seed = input.nextLong();
             byte[] save = new byte[first ? 3 : 5];
             for (int i = 0; i < save.length; i++) save[i] = (byte) input.nextInt();
-            var store = RecordStore.openRecordStore(first ? "TGS_CT" : "REDDEVIL2", true);
+            String storeName = first ? "TGS_CT" : "REDDEVIL2";
+            var store = RecordStore.openRecordStore(storeName, true);
             store.addRecord(save, 0, save.length);
             store.closeRecordStore();
 
@@ -57,11 +61,13 @@ public final class GameReplay {
             GameMIDlet.c.setSeed(seed);
 
             var counter = screen.getClass().getDeclaredField(first ? "o" : "i");
-            var state = screen.getClass().getDeclaredField(first ? "p" : "b");
             byte[] rgb = new byte[width * height * 3];
             int next = input.hasNext() ? input.nextInt() : -1;
             int index = 0;
-            for (int f = 0; f <= frames[frames.length - 1]; f++) {
+            for (int f = 0; f < length; f++) {
+                // 只有定向结算测试传入此参数。正常回放全部由按键驱动。
+                int level = Arrays.binarySearch(settlements, f);
+                if (level >= 0) ResultEntry.enter(screen, first, level);
                 while (next == f) {
                     int code = input.nextInt();
                     if (input.nextInt() == 1) screen.keyPressed(code);
@@ -72,7 +78,9 @@ public final class GameReplay {
                 screen.graphics.reset(0, 0, width, height);
                 screen.paint(screen.graphics);
                 if (counter.getInt(screen) != f + 1) throw new IllegalStateException("原版帧号错位 F" + f);
-                if (frames[index] != f) continue;
+                states.write(StateTrace.capture(screen, first));
+                states.write('\n');
+                if (index >= frames.length || frames[index] != f) continue;
                 index++;
                 int i = 0;
                 for (int pixel : screen.platformImage.getDataBuffer()) {
@@ -83,8 +91,10 @@ public final class GameReplay {
                 if (i != rgb.length) throw new IllegalStateException("原版画布尺寸异常");
                 out.write(rgb);
             }
-            int actual = state.getInt(screen);
-            if (actual != expectedState) throw new IllegalStateException("原版结算状态异常 " + actual);
+            store = RecordStore.openRecordStore(storeName, false);
+            Files.write(Path.of("saved.bin"), store.getRecord(1));
+            store.closeRecordStore();
+            if (index != frames.length || next != -1) throw new IllegalStateException("存在未采样的帧或未处理的按键");
         }
     }
 }

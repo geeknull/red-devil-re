@@ -518,23 +518,15 @@ MissionBrief），别多按。之后玩家自 x=194 向右走，**卡在 x~470 �
 3. **game2 更接近**（goal 是干净坐标 x≈1460，启发式可简化为"活着最大化 x"），但需先解抓钩机关(ClimbUp)与
    战斗波清敌两个子机制。
 
-### ⭐ ultracode 深挖（2026-07-18 续）——关卡0 GoalCutscene **证伪不可达** + 转攻关卡3 + 快速搜索工具链
+### 一代任务一可经下层通关（2026-12-12 纠正 2026-07-18 的判断）
 
-上节把 game1 关卡0 goal 标为「type18 卡在下坑」。**本轮用穷举真物理搜索把它升级为决定性结论**：
+当时两次搜索最深只到地图第 14 行，据此推断主角到不了下层。搜索遗漏了过场结束时的位置重置。这条推断和由它得出的“关卡 0 无法进入 GoalCutscene”一并撤回。
 
-**🔴🔴 game1 关卡0 GoalCutscene(19) 物理不可达（穷举证明，任务前提错）**：
-- **两套独立穷举 BFS（真游戏当模拟器）**：粗宏 + 速度感知/细宏，均判**敌人坑(row15+)零可达**——
-  可达 tile 仅 52/58 个、最深 row14；坑口区(col≤33,row17+)亦零可达。玩家被封在地图上半。
-- game1 玩家碰撞**只判 `===1`(实)/`===2`(梯)**，**无单向/可落穿平台**（grep 实证）→ 真物理 BFS 已完备。
-- **导弹只制导 type1/2**（`ProjectileActor.isHomingTarget` :296，**永不锁 type18**）；投射物撞地形
-  （`advanceAndCollide` :250）→ 隔墙打不到坑里的 boss。
-- **type18 scrollChaser 只在玩家与它同 Y（即在坑里）才交互**（`scrollChaserDecideAction` :719：`target.posY∈(posY-10,posY+60)`），**从不上来找玩家**。
-- 抓取锚点 type22 → **CaptureCutscene(20)**（`handleUpPress` :1098 setFrame13→`stepEnterCapture` :671），非 GoalCutscene。
-- **∴ 关卡0 可达结局＝CaptureCutscene(20)**（模糊器已覆盖）；**GoalCutscene(19) 在关卡0 根本到不了**。上节「type18 是 goal 但卡下坑」措辞过弱，以本条为准。
+- 原始 JAR 的 `res/s.bin` 在偏移 `0xDC` 处为 `16 40 01 99 00 02 09 14`。类型 22 的区域位于 (320,153)，末两字节指定目标格 (9,20)。
+- [EffectActor](../packages/game1/src/EffectActor.ts) 的 `updateGrabAnchorZone` 设置传送目标。按上后，[GameScreen](../packages/game1/src/GameScreen.ts) 的 `paintCaptureCutscene` 在过场末尾更新位置。只检查连续移动、攀梯与碰撞会漏掉这种转移。
+- [game1-beat-level0](../packages/jvm-oracle/regress/game1-beat-level0.txt) 从新游戏开始，F379 在 (321,192) 进入状态 20，F392 在 (144,320) 回到状态 10。F632 进入终点过场，F662 进入通关状态，F679 存档更新为 `1,1,1`，F778 进入任务二。原版和移植版 36,600 条绘制调用逐字节相同。FreeJ2ME 与 Chromium 还对照了 800 帧状态和 518 帧整屏像素。
 
-**全 7 关 goal-actor 地图**（`LevelLoader` 逐关 dump）：关0=type18(封死坑) / **关1=type5** / **关2=type12+type13** /
-**关3=type4 RescueNpc@(1372,128)+type8 Boss@(1298,227)** / 关4=type8 / 关5=无标准 goal 触发器 / 关6=type8。
-→ GoalCutscene 须打**别的关**；type4「走到即触发」最简，故**选关卡3**（用户拍板）。
+当时转向任务四的原因是该关有明确的救援目标。后来的[连续回放](../packages/jvm-oracle/regress/game1-beat-level3.txt)从任务四一直打到任务七开场。最近的整体覆盖范围见[验证方法](04-验证方法-位级一致.md)。
 
 **关卡3 全解剖（攻到 col78/85，只差最后 boss）**：
 - **入关**：`save=3,3,1` + Continue（`100,6 / 130,48`）→ 关3 Playing @~F232，出生 tile(2,14)。地图 88×16，row14 平地板。
@@ -558,7 +550,7 @@ MissionBrief），别多按。之后玩家自 x=194 向右走，**卡在 x~470 �
 5. **⚠️ 规模瓶颈**：每次扩展**从头重放全程**（无法克隆游戏状态）→ 深层 boss 战搜索（~20 击 × 多周期）不实际。
    **正解＝boss 战感知规划器**（boss 血进状态 + weapon0/1 + 静止窗口开火 + 冲刺时后撤闪避），或按上面钉死的机制手工分段标定。
 
-**现状（诚实）**：关卡3 **未完整通关**，卡在最终 9 波相机锁 boss；关卡0 **已证 GoalCutscene 不可达**（非"没做到"，是"做不到"）。
+当时关卡 3 卡在最终 9 波相机锁 boss，后续已打通。关卡 0 的下层可达性见上方更正。
 结算屏 16/19 仍未对拍——但已把「哪关能到、每关卡在哪、怎么打」全部钉死，且工具链就绪。
 
 ### ⭐⭐ ultracode 续（2026-07-18 收官）——关卡3 **完整通关**，结算/通关屏 19→16 **首次与原版逐字节对拍**

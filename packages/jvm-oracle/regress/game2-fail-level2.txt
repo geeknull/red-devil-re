@@ -1,11 +1,11 @@
-# game2 关卡2 LevelFailed(18)：Continue 跳关卡2 → 过开场简报 → 走右撞敌交叉火力致死 → LevelFailed 结算屏
+# game2 关卡2 LevelFailed(18)：Continue → 阵亡 → 失败屏继续 → 再次阵亡 → 菜单继续 → 重回任务三
 # 
 # 覆盖此前从未与原版对拍过的 **LevelFailed(18) 结算渲染**（与 LevelClear 共用 GameCanvas.showResult→elapsedSeconds 时钟驱动计时）。见 coverage/game2-fail-level2.cover。
 # 选关卡2＝其开场走 enterBriefing（非 MissionDialog），避开 drawWrappedLines 字体度量盲区（见 [[jvm-oracle]]）。
 # 由 packages/behavior-net/recorder 从源码可重生：`node --experimental-transform-types packages/behavior-net/recorder/cli.ts game2-fail-level2 --out <path>`。
 # 跑法：packages/jvm-oracle/diff.sh --script regress/game2-fail-level2.txt 2
 seed=54321
-frames=420
+frames=740
 save=0,0,1,2,0
 100,6,1
 101,6,0
@@ -323,3 +323,21 @@ save=0,0,1,2,0
 417,5,0
 418,5,0
 419,5,0
+420,53,1
+421,5,0
+450,22,1
+451,5,0
+465,5,1
+620,5,0
+660,6,1
+661,5,0
+665,53,1
+666,5,0
+670,6,1
+671,5,0
+675,53,1
+676,5,0
+710,22,1
+711,5,0
+725,5,1
+735,5,0

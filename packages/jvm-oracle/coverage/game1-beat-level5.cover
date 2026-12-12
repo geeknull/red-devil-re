@@ -1,0 +1,16 @@
+# 一代任务六。原版 JVM 的三个过场都经过状态 20，用帧号区分两次传送和最终离场。
+state 10 | 关卡内主玩法
+state 20 | 传送或离场过场
+state 16 | 任务完成
+
+op 13 F420	blitSprite 176x16 t=0 d=0, | 第一次传送，全屏分 13 条绘制
+op 1 F430	blitSprite 20x14 t=0 d=127,146 | 传送到地图右下侧
+op 13 F641	blitSprite 176x16 t=0 d=0, | 第二次传送
+op 1 F650	blitSprite 20x17 t=0 d=28,83 | 传送到上层通道
+op 13 F740	blitSprite 176x16 t=0 d=0, | 最终离场
+op 1 F749	drawStr [任务六完成] 88,35,17 | 通关结算标题
+op 1 F749	drawStr [击毙敌人: 2] 36,74,20 | 结算统计
+op 1 F749	drawStr [所用时间: 0:53] 36,105,20 | 虚拟时钟下的关卡用时
+op 1 F775	drawStr [载入中] 65,192,20 | F770 确认后载入下一关
+op 1 F785	drawStr [任务七] 15,52,20 | 进入下一关简报
+op 1 F909	blitSprite 20x14 t=0 d=27,82 | 任务七入场后回到关内

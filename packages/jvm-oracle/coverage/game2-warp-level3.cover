@@ -1,0 +1,8 @@
+# 二代任务四两次传送。实际坐标由 FreeJ2ME 和 Web 的逐帧状态另行核对。
+state 22 | 完成剧情对话后进入任务简报
+state 10 | 在关内移动
+op 1 F335	drawRegion png:28fafafc267c src=63,81,10,7 t=0 d=46,82 | 第一次传送前，玩家位于 (684,160)
+op 1 F336	drawRegion png:28fafafc267c src=0,17,22,15 t=0 d=34,125 | 第一次传送后 (48,608)
+op 1 F475	drawRegion png:28fafafc267c src=63,81,10,7 t=0 d=46,101 | 第二次传送前 (717,608)
+op 1 F476	drawRegion png:28fafafc267c src=0,17,22,15 t=0 d=34,106 | 第二次传送后 (48,448)
+op 1 F510	drawRegion png:28fafafc267c src=0,17,22,15 t=0 d=34,106 | 传送动画结束，恢复操作

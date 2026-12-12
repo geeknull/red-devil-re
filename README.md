@@ -36,9 +36,13 @@ pnpm --filter @red-devil/web dev   # 打开 http://localhost:2005
 
 `?game=1` 红魔特种兵 · `?game=2` 深海战舰，按键说明在页面右侧。
 
-## 画面验证
+## 还原度怎么验
 
-`pnpm test:pixels` 用 FreeJ2ME-Plus 运行原始 JAR，与 Chromium 中的移植版逐像素比较。覆盖一代任务六开场、二代启动画面，以及一代任务四和二代任务一、三的实战与结算动画。Pages 发布前自动运行 `pnpm test:pixels --web-only`，核对已记录的原版像素摘要。[环境准备和覆盖范围](docs/04-验证方法-位级一致.md)。
+- `pnpm verify` 核对原始 JAR、19 个资源文件、逻辑回归和原版字节码发出的绘制指令。
+- `pnpm test:controls` 用浏览器键盘操作正式网页，检查移动时序、长按、松键、暂停恢复和刷新读档。
+- `pnpm test:pixels` 用 FreeJ2ME-Plus 运行原始 JAR，逐帧核对 Chromium 的游戏状态、存档和整屏像素。Pages 发布前运行前两项和 `pnpm test:pixels --web-only`，比对已记录的原版摘要。
+
+两代 **15 关均已进关并实际移动**。纯按键通关覆盖一代任务一、四至六和二代任务一。另有独立测试逐关进入结算，检查进度和片尾。其余关卡的完整打法、未采样画面和真机时延仍待验证。详见[环境准备和覆盖范围](docs/04-验证方法-位级一致.md)。
 
 ## 文档
 

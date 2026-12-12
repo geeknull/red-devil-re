@@ -130,7 +130,7 @@ const game2FailWalkRightPolicy: PolicyFn = ({ screen }) => {
 // 诚实链（不锁血）关键：① 矮目标须**蹲射**（站射子弹 y≈posY-26，t5 炮台 box T-18 打不到）；
 //   ② 主动拾取 t7 回血；③ 血低时禁战斗全速冲刺；④ 挡在 goal 前的 t11(hp10,box 宽 64px 会钉住 posX)
 //   须用**手雷**（平射对磨必输）。到达终点时血剩 2。
-const K2 = { UP: 1, DOWN: 6, LEFT: 2, RIGHT: 5, FIRE: 53, RELOAD: 55, JUMPL: 49, JUMPR: 51, SOFTR: 22, GRENADE: 35 };
+const K2 = { UP: 1, DOWN: 6, LEFT: 2, RIGHT: 5, FIRE: 53, RELOAD: 55, JUMPL: 49, JUMPR: 51, SOFTL: 21, SOFTR: 22, GRENADE: 35 };
 interface L0Ctx { c: any; p: any; f: number; ui: number; sub: number; x: number; y: number; fg: number; hp: number }
 type L0Phase = (g: L0Ctx) => number | null | "next";
 const L0 = { phase: 0, lastHp: -1, flags: {} as Record<string, number> };
@@ -421,20 +421,56 @@ const game2Level0Policy: PolicyFn = ({ screen, frame }) => {
   return -1;
 };
 
+// 保留原回放的完整输入。结算后只在按下/松开时发键，避免逐帧重复录入。
+// 两代 keyReleased 都不区分键码，录制器统一用 -1 表示松键。
+type TimedKey = [frame: number, code: number, hold?: number];
+function afterResult(policy: PolicyFn, ...keys: [TimedKey, ...TimedKey[]]): PolicyFn {
+  const inputs = new Map<number, number>();
+  for (const [frame, code, hold = 1] of keys) {
+    inputs.set(frame, code);
+    inputs.set(frame + hold, -1);
+  }
+  return (ctx) => ctx.frame < keys[0][0] ? policy(ctx) : inputs.get(ctx.frame) ?? null;
+}
+
+// 任务四通关后直接打任务五，保留同一局的随机数序列。与从任务五存档启动的节奏不同。
+function g1ContinueThroughLevel4(): TimedKey[] {
+  const keys: TimedKey[] = [];
+  for (let frame = 1009; frame <= 1613; frame += 4) keys.push([frame, K.GRENADE]);
+  return keys;
+}
+
+// 任务六的路线按单关回放帧编号。连续通关时首个可操作帧从 F230 移到 F1784。
+// 各次按键持续到下一事件，-1 松键。最后一次点按确认任务六结算。
+const G1L5_ROUTE: Record<number, number> = {
+  230: 5, 249: 1, 251: 5, 266: 1, 268: 5, 278: 1, 296: 2, 311: 1, 313: 2, 323: 1, 325: 2,
+  354: 1, 372: 2, 381: 5, 392: 1, 394: 5, 401: 1, 406: 5, 413: 1, 435: 2, 438: 6, 439: -1,
+  440: 6, 441: 2, 462: 6, 463: -1, 464: 6, 465: 2, 479: 6, 480: -1, 481: 6, 482: 2, 505: -1,
+  506: 1, 508: 2, 524: 1, 551: 5, 565: -1, 571: 5, 574: 1, 576: 5, 592: 1, 594: 5, 608: 1,
+  610: 5, 632: 1, 649: 5, 654: 1, 656: 5, 672: -1, 673: 1, 675: 5, 699: 1, 701: 5, 705: 1,
+  707: 5, 734: 1, 770: 5, 771: -1,
+};
+const g1ThroughLevel4 = afterResult(game1Level3Policy, [900, K.RIGHT], ...g1ContinueThroughLevel4(), [1680, K.RIGHT]);
+
 export const SCENARIOS: Record<string, Scenario> = {
   "game2-beat-level0": {
     name: "game2-beat-level0",
     game: 2,
     saveCsv: "0,0,1,0,0",
     seed: 54321,
-    frames: 900,
+    frames: 1060,
     fixed: [
       { frame: 100, code: 53, down: true }, { frame: 101, code: 53, down: false }, // 菜单→新游戏
       { frame: 130, code: 22, down: true }, { frame: 131, code: 22, down: false }, // 跳过开场过场
     ],
     policyStart: 133,
-    policy: (ctx) => { if (ctx.frame === 133) l0Reset(); return game2Level0Policy(ctx); },
-    expectStates: [10, 16], // InGame → LevelClear
+    policy: afterResult(
+      (ctx) => { if (ctx.frame === 133) l0Reset(); return game2Level0Policy(ctx); },
+      [900, K2.SOFTR], [935, K2.SOFTR], [950, K2.RIGHT, 10], // 关闭结算和任务二简报，向右走
+      [970, K2.SOFTL], [975, K2.DOWN], [980, K2.DOWN], [985, K2.FIRE], // 暂停 → 继续游戏（读刚更新的进度）
+      [1020, K2.SOFTR], [1035, K2.RIGHT, 10],
+    ),
+    expectStates: [10, 16, 2, 22, 4],
     playingState: 10,
   },
   "game2-fail-level2": {
@@ -442,14 +478,19 @@ export const SCENARIOS: Record<string, Scenario> = {
     game: 2,
     saveCsv: "0,0,1,2,0", // [关,继续数,声音,进度=2,储备弹]；Continue→跳关卡2
     seed: 54321,
-    frames: 420,
+    frames: 740,
     fixed: [
       { frame: 100, code: 6, down: true }, { frame: 101, code: 6, down: false }, // Down：菜单选 Continue
       { frame: 105, code: 53, down: true }, { frame: 106, code: 53, down: false }, // Fire：确定 Continue→跳关
     ],
     policyStart: 108,
-    policy: game2FailWalkRightPolicy,
-    expectStates: [10, 18], // InGame → LevelFailed
+    policy: afterResult(
+      game2FailWalkRightPolicy,
+      [420, K2.FIRE], [450, K2.SOFTR], [465, K2.RIGHT, 155], // 失败 → 继续，结束简报后向右走至再次阵亡
+      [660, K2.DOWN], [665, K2.FIRE], [670, K2.DOWN], [675, K2.FIRE], // 失败 → 菜单 → 继续游戏
+      [710, K2.SOFTR], [725, K2.RIGHT, 10],
+    ),
+    expectStates: [10, 18, 2, 22, 4],
     playingState: 10,
   },
   "game1-beat-level3": {
@@ -457,18 +498,18 @@ export const SCENARIOS: Record<string, Scenario> = {
     game: 1,
     saveCsv: "3,3,1",
     seed: 12345,
-    frames: 900,
+    frames: 2464,
     fixed: [...G1L3_ENTRY, ...g1NavKeyframes()],
     policyStart: G1L3_POLICY_START,
-    policy: game1Level3Policy,
-    expectStates: [10, 19, 16], // Playing → GoalCutscene → MissionComplete
+    policy: (ctx) => ctx.frame < 1784 ? g1ThroughLevel4(ctx) : G1L5_ROUTE[ctx.frame - 1554] ?? null,
+    expectStates: [10, 19, 16, 2, 22, 20],
     playingState: 10,
   },
 };
 
 export const FIXTURE_HEADER: Record<string, string> = {
   "game2-beat-level0":
-    "game2 关卡0 完整通关：New Game → 跳伞开场 → 7 段路线抵达 goal → LevelClear(16) 结算屏\n" +
+    "game2 关卡0 完整通关：New Game → 跳伞开场 → 7 段路线抵达 goal → LevelClear(16) → 任务二 → 暂停菜单继续 → 任务二\n" +
     "\n" +
     "**game2 首次覆盖 LevelClear(16)**（此前 game2 只对拍过 LevelFailed(18)）。见 coverage/game2-beat-level0.cover。\n" +
     "选关卡0＝其 goal(scene0 sub9) **直达 showResult(true)** 且 **无守卫**(b19=0)，入场与已对拍的 game2-level 同一入口。\n" +
@@ -477,14 +518,14 @@ export const FIXTURE_HEADER: Record<string, string> = {
     "路线与机制 file:line 钉死于 docs/jvm-oracle-保真审计.md；探针见 recorder/experiments/l0-route-probe.ts。\n" +
     "跑法：packages/jvm-oracle/diff.sh --script regress/game2-beat-level0.txt 2",
   "game2-fail-level2":
-    "game2 关卡2 LevelFailed(18)：Continue 跳关卡2 → 过开场简报 → 走右撞敌交叉火力致死 → LevelFailed 结算屏\n" +
+    "game2 关卡2 LevelFailed(18)：Continue → 阵亡 → 失败屏继续 → 再次阵亡 → 菜单继续 → 重回任务三\n" +
     "\n" +
     "覆盖此前从未与原版对拍过的 **LevelFailed(18) 结算渲染**（与 LevelClear 共用 GameCanvas.showResult→elapsedSeconds 时钟驱动计时）。见 coverage/game2-fail-level2.cover。\n" +
     "选关卡2＝其开场走 enterBriefing（非 MissionDialog），避开 drawWrappedLines 字体度量盲区（见 [[jvm-oracle]]）。\n" +
     "由 packages/behavior-net/recorder 从源码可重生：`node --experimental-transform-types packages/behavior-net/recorder/cli.ts game2-fail-level2 --out <path>`。\n" +
     "跑法：packages/jvm-oracle/diff.sh --script regress/game2-fail-level2.txt 2",
   "game1-beat-level3":
-    "game1 关卡3 完整通关：打穿 9 波相机锁 boss(AtvVehicleBoss) → 爬梯到 RescueNpc → GoalCutscene(19) → MissionComplete(16)\n" +
+    "game1 任务四、五、六连续通关：打穿 9 波相机锁 boss(AtvVehicleBoss) → 爬梯到 RescueNpc → 五波自动卷屏 → 任务六三次过场 → 任务七\n" +
     "\n" +
     "覆盖此前从未与原版对拍过的**结算/通关渲染**（含时钟驱动的耗时显示）。见 coverage/game1-beat-level3.cover。\n" +
     "由 packages/behavior-net/recorder 从源码可重生：`node --experimental-transform-types packages/behavior-net/recorder/cli.ts game1-beat-level3 --out <path>`。\n" +

@@ -103,15 +103,15 @@ function startsScene(scene: Scene, frame: Buffer) {
   return sha256(frame.subarray(176 * 176 * 3, 179 * 176 * 3)) === "28b535d73498e28e195701a235efb943d52e0faec9df83317500bd58cee290e4";
 }
 
-export async function capture(scene: Scene, script?: Script): Promise<Buffer[]> {
+export async function capture(scene: Scene, script?: Script) {
   const dir = await mkdtemp(join(tmpdir(), "red-devil-pixels-"));
   try {
     await prepare(dir, scene);
     if (scene.fixture) {
       if (!script) throw new Error("实战场景缺少回放");
-      return await replayGame(dir, scene, script, scene.fixture.result);
+      return await replayGame(dir, scene, script);
     }
-    return await sample(dir, scene);
+    return { images: await sample(dir, scene), states: [] as string[], saved: undefined };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -121,7 +121,7 @@ function javaOptions(dir: string) {
   return ["-Djava.awt.headless=true", "-Dfile.encoding=ISO_8859_1", "-Duser.home=" + dir, "-Djava.io.tmpdir=" + dir];
 }
 
-async function replayGame(dir: string, scene: Scene, script: Script, result: number) {
+async function replayGame(dir: string, scene: Scene, script: Script) {
   const run = promisify(execFile);
   const options = { cwd: dir, env: { ...process.env, HOME: dir }, timeout: 60_000 };
   const classPath = [".", "game.jar", "lr.jar"].join(delimiter);
@@ -129,17 +129,22 @@ async function replayGame(dir: string, scene: Scene, script: Script, result: num
   // 游戏类直接从已核验的原包加载，时钟和字节码均不修改。
   await mkdir(join(dir, "resources"));
   await run("jar", ["xf", "../game.jar", "res"], { ...options, cwd: join(dir, "resources") });
-  await run("javac", ["-encoding", "UTF-8", "-cp", classPath, "-d", ".", join(import.meta.dirname, "GameReplay.java")], options);
+  await run("javac", ["-encoding", "UTF-8", "-cp", classPath, "-d", ".",
+    join(import.meta.dirname, "GameReplay.java"), join(import.meta.dirname, "StateTrace.java"),
+    join(import.meta.dirname, "results/ResultEntry.java")], options);
   const events = script.keys.map(key => key.join(" "));
   await writeFile(join(dir, "input.txt"), [script.seed, script.save.join(" "), ...events].join("\n"));
   await run("java", [
     ...javaOptions(dir), "--patch-module", "java.base=resources", "--add-opens", "java.base/res=ALL-UNNAMED",
-    "-cp", classPath, "tjge.GameReplay", scene.frames.join(","), String(result), String(scene.game),
+    "-cp", classPath, "tjge.GameReplay", scene.frames.join(","), String(script.frames), String(scene.game),
+    script.settlements?.join(",") ?? "",
   ], options);
   const bytes = await readFile(join(dir, "frames.rgb"));
   const size = scene.width * scene.height * 3;
   if (bytes.length !== scene.frames.length * size) throw new Error(`${scene.title} 回放输出长度异常 ${bytes.length}`);
-  return scene.frames.map((_, i) => bytes.subarray(i * size, (i + 1) * size));
+  const states = (await readFile(join(dir, "states.csv"), "utf8")).trimEnd().split("\n");
+  const saved = (await readFile(join(dir, "saved.bin"))).join(",");
+  return { images: scene.frames.map((_, i) => bytes.subarray(i * size, (i + 1) * size)), states, saved };
 }
 
 async function sample(dir: string, scene: Scene) {

@@ -1,10 +1,12 @@
 // 只由像素测试打包。每个场景在独立的浏览器上下文运行，使用项目实际的 Canvas 绘制实现。
 import {
-  type Canvas, configureScreen, drawPixels4444, Graphics, Image, registerImage, registerResource, ResourceArchive,
+  configureScreen, drawPixels4444, Graphics, Image, registerImage, registerResource, ResourceArchive,
 } from "@red-devil/j2me-shim";
 import { GameMIDlet as Game1 } from "@red-devil/game1";
 import { GameMIDlet as Game2, TileSheet } from "@red-devil/game2";
 import { save, type Scene } from "./cases.ts";
+import { enterResult } from "./results/entry.ts";
+import { captureState } from "./state.ts";
 import type { Script } from "./fixture.ts";
 
 // 透明背景还能发现半覆盖的端点。平移 (1,1) 后按裁剪区内的屏幕坐标核对。
@@ -31,6 +33,33 @@ function checkLines() {
         if (expected.some((value, channel) => data[i + channel] !== value)) {
           throw new Error(`drawLine(${[x1, y1, x2, y2]}) 在 (${x},${y}) 的颜色或透明度不符`);
         }
+      }
+    }
+  }
+}
+
+function checkRain() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 9;
+  canvas.height = 14;
+  const ctx = canvas.getContext("2d")!;
+  const g = new Graphics(ctx, 9, 14);
+  g.translate(1, 1);
+  g.setColor(0xffffff);
+  // FreeJ2ME 实测一代雨线每一行的横坐标，反向画时恰在半格的点也要随方向变化。
+  const lines = [
+    { from: [6, 0], to: [1, 11], xs: [6, 6, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1] },
+    { from: [6, 0], to: [3, 6], xs: [6, 6, 5, 5, 4, 4, 3] },
+    { from: [3, 6], to: [6, 0], xs: [6, 5, 5, 4, 4, 3, 3] },
+  ];
+  for (const { from, to, xs } of lines) {
+    ctx.clearRect(0, 0, 9, 14);
+    g.drawLine(from[0], from[1], to[0], to[1]);
+    const data = ctx.getImageData(0, 0, 9, 14).data;
+    for (let i = 0; i < data.length; i += 4) {
+      const x = (i / 4) % 9 - 1, y = Math.floor(i / 36) - 1;
+      if (data[i + 3] !== (xs[y] === x ? 255 : 0)) {
+        throw new Error(`雨线 ${from} → ${to} 在 (${x},${y}) 的覆盖错误`);
       }
     }
   }
@@ -103,7 +132,10 @@ export async function replay(
 ) {
   checkLines();
   const { game, width, height, frames } = scene;
-  if (game === 1) checkOverlays();
+  if (game === 1) {
+    checkRain();
+    checkOverlays();
+  }
   await loadImages(game, resources);
   const screen = document.createElement("canvas");
   configureScreen({ width, height, scale: 1, screen });
@@ -112,15 +144,19 @@ export async function replay(
   // 分批穿过浏览器协议，避免一次序列化数百帧的 Base64。
   const batch: string[] = [];
   const keys = script?.keys ?? (game === 1 ? [[100, -2, 1], [101, -2, 0], [130, 48, 1], [131, 48, 0]] : []);
-  const play = async (s: Canvas, check?: (frame: number) => void) => {
+  const states: string[] = [];
+  const play = async (s: Game1["screen"] | Game2["canvas"], check?: (frame: number) => void) => {
     let next = 0, index = 0;
-    for (let f = 0; f <= frames.at(-1)!; f++) {
+    for (let f = 0; f < (script?.frames ?? frames.at(-1)! + 1); f++) {
+      const level = script?.settlements?.indexOf(f) ?? -1;
+      if (level >= 0) enterResult(s, game, level);
       while (keys[next]?.[0] === f) {
         const [, code, down] = keys[next++];
         if (down) s.keyPressed(code);
         else s.keyReleased(code);
       }
       s.repaint();
+      if (script) states.push(captureState(s, game));
       if (frames[index] !== f) continue;
       index++;
       check?.(f);
@@ -131,7 +167,6 @@ export async function replay(
   };
 
   // 关闭构造期的定时循环。走正式的离屏缓冲和 repaint，保留前帧像素。
-  let state: number;
   if (game === 1) {
     localStorage.setItem("TGS_CT", (script?.save ?? save).join(","));
     const midlet = new Game1();
@@ -144,7 +179,6 @@ export async function replay(
         throw new Error(`F${f} 没有进入任务六预期的开场位置`);
       }
     });
-    state = s.state;
   } else {
     if (script) localStorage.setItem("REDDEVIL2", script.save.join(","));
     const midlet = new Game2();
@@ -154,9 +188,7 @@ export async function replay(
     Game2.random.setSeed(script?.seed ?? 12345);
     midlet.startApp();
     await play(s);
-    state = s.uiState;
   }
-  if (scene.fixture && state !== scene.fixture.result) {
-    throw new Error(`${scene.title} 未进入预期结算状态，实际 ${state}`);
-  }
+  const saved = localStorage.getItem(game === 1 ? "TGS_CT" : "REDDEVIL2");
+  return { states, saved };
 }

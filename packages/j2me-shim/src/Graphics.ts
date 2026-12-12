@@ -151,15 +151,30 @@ export class Graphics {
 
   drawLine(x1: number, y1: number, x2: number, y2: number): void {
     recordOp(`drawLine ${x1},${y1},${x2},${y2}`);
-    // MIDP 横竖线包含两端。路径连接像素中心，方形端点向外补齐各半个像素。
-    const cap = this.ctx.lineCap;
-    if (x1 === x2 || y1 === y2) this.ctx.lineCap = "square";
-    this.ctx.strokeStyle = this.css();
-    this.ctx.beginPath();
-    this.ctx.moveTo(x1 + this.tx + 0.5, y1 + this.ty + 0.5);
-    this.ctx.lineTo(x2 + this.tx + 0.5, y2 + this.ty + 0.5);
-    this.ctx.stroke();
-    this.ctx.lineCap = cap;
+    if (x1 === x2 || y1 === y2) {
+      // 横竖线和单点用方形端点向外补齐各半个像素。
+      const cap = this.ctx.lineCap;
+      this.ctx.lineCap = "square";
+      this.ctx.strokeStyle = this.css();
+      this.ctx.beginPath();
+      this.ctx.moveTo(x1 + this.tx + 0.5, y1 + this.ty + 0.5);
+      this.ctx.lineTo(x2 + this.tx + 0.5, y2 + this.ty + 0.5);
+      this.ctx.stroke();
+      this.ctx.lineCap = cap;
+      return;
+    }
+    // Canvas 的 stroke 会把斜线边缘画成半透明。一代前三关的雨线每行只覆盖一个整像素。
+    const dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1);
+    this.ctx.fillStyle = this.css();
+    // Bresenham，包含两端。严格不等号让恰好半格的点落在靠起点的一侧。
+    const sx = x1 < x2 ? 1 : -1, sy = y1 < y2 ? 1 : -1;
+    let error = dx - dy;
+    for (let remaining = Math.max(dx, dy); remaining >= 0; remaining--) {
+      this.ctx.fillRect(x1 + this.tx, y1 + this.ty, 1, 1);
+      const twice = 2 * error;
+      if (twice > -dy) { error -= dy; x1 += sx; }
+      if (twice < dx) { error += dx; y1 += sy; }
+    }
   }
 
   // ---- 图像 ----
