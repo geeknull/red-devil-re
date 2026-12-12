@@ -5,7 +5,7 @@ import type { Image } from "../../../j2me-shim/src/Image.ts";
 import { Canvas } from "../../../j2me-shim/src/Runtime.ts";
 import { scenes } from "./cases.ts";
 import { stateFields } from "./state.ts";
-import { sha256, verifyFrames, verifyStates } from "./compare.ts";
+import { sha256, frameVerifier, verifyStates } from "./compare.ts";
 import { checkHeader, reader, stableChanges } from "./emulator.ts";
 import { loadScript, parseScript } from "./fixture.ts";
 
@@ -100,6 +100,21 @@ test("过滤刷新中间态，保留再次出现的非相邻重复画面", () =>
   assert.deepEqual(input.filter(s => changed(Buffer.from(s))), ["A", "B", "A"]);
 });
 
+function verifyFrames(sample: typeof scene, web: Buffer[], reference?: Buffer[]) {
+  const verify = frameVerifier(sample, reference);
+  for (const image of web) verify.push(image);
+  verify.finish();
+}
+
+test("整屏帧可分批核验，不能提前结束或额外多收一帧", () => {
+  const double = { ...scene, frames: [213, 214], rgbHash: sha256(Buffer.concat([frame, frame])) };
+  const verify = frameVerifier(double);
+  verify.push(frame);
+  assert.throws(() => verify.finish(), /实际 1 帧/);
+  assert.throws(() => verifyFrames(double, [frame, frame, frame], [frame, frame]), /实际 3 帧/);
+  verifyFrames(double, [frame, frame]);
+});
+
 test("同一像素有多个通道不同只算一次，并能定位最后一行", () => {
   const altered = Buffer.from(frame);
   altered.set([255, 0, 128], altered.length - 3);
@@ -142,7 +157,7 @@ test("跨 stdout 分块读取，保留余下字节并拒绝意外 EOF", async ()
   await assert.rejects(read(3), /2\/3/);
 });
 
-test("两代 15 关都有纯按键回放，定向结算独立计数，旧版全部采样帧保留", async () => {
+test("两代 15 关都有按键进关回放，定向结算和连续通关独立计数，旧版采样帧保留", async () => {
   for (const game of [1, 2] as const) {
     const levels: number[] = [];
     const total = game === 1 ? 8 : 7;
@@ -160,7 +175,7 @@ test("两代 15 关都有纯按键回放，定向结算独立计数，旧版全�
         ++results;
         assert.equal(script.settlements?.length, total);
         assert.equal(fixture.checkpoints.at(-1)?.[1], 4);
-      } else {
+      } else if (fixture.mode !== "campaign") {
         assert.equal(script.settlements, undefined);
         assert.ok(fixture.checkpoints.some(([f, ui, level]) => ui === 10 && level === fixture.level && frames.includes(f)));
         levels.push(fixture.level);

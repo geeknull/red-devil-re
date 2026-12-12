@@ -1,6 +1,6 @@
 /**
  * 游戏2《红魔特种兵2-深海战舰》子弹/投射物/手雷 Actor 类（继承自 Actor 基类 h）。
- * 逐行移植自 reverse/game2/2-decompiled-cfr/tjge/k.java（CFR 权威源）。
+ * 参照 reverse/game2/2-decompiled-cfr/tjge/k.java 移植，歧义以原包字节码为准。
  * 移植规约见 docs/05-移植规约.md；方法名映射见 reverse/game2/porting-naming/porting-contract.json。
  *
  * 注意：game2 的 Actor 基类是 h（非 game1 的 g）；h 构造为 (int, d)，本类构造 super(n, d2)。
@@ -149,8 +149,9 @@ export class ProjectileActor extends ActorBase {
           break;
         }
         if (this.frameGroupIndex === 11 && this.isSpecialGrenade && this.posY > px(146)) {
+          // 原包 tjge.k.b() 561–585 只创建一次，dup 保留同一对象。CFR 将它误写成了两次调用。
           const splashEffect: ItemActor = this.canvas.scene.spawnActor(ActorType.SplashEffect, -1) as ItemActor;
-          (this.canvas.scene.spawnActor(ActorType.SplashEffect, -1) as ItemActor).posX = this.posX;
+          splashEffect.posX = this.posX;
           splashEffect.posY = this.posY + px(10);
           splashEffect.targetVelX = 0;
           splashEffect.targetVelY = 0;

@@ -40,9 +40,10 @@ pnpm --filter @red-devil/web dev   # 打开 http://localhost:2005
 
 - `pnpm verify` 核对原始 JAR、19 个资源文件、逻辑回归和原版字节码发出的绘制指令。
 - `pnpm test:controls` 用浏览器键盘操作正式网页，检查移动时序、长按、松键、暂停恢复和刷新读档。
+- `pnpm test:campaign` 从空存档开始，用同一份按键分别驱动每代原始 JAR 和 Chromium，检查连续通关、存档、片尾和返回菜单。
 - `pnpm test:pixels` 用 FreeJ2ME-Plus 运行原始 JAR，逐帧核对 Chromium 的游戏状态、存档和整屏像素。Pages 发布前运行前两项和 `pnpm test:pixels --web-only`，比对已记录的原版摘要。
 
-两代 **15 关均已进关并实际移动**。纯按键通关覆盖一代任务一、四至六和二代任务一。另有独立测试逐关进入结算，检查进度和片尾。其余关卡的完整打法、未采样画面和真机时延仍待验证。详见[环境准备和覆盖范围](docs/04-验证方法-位级一致.md)。
+**两代均已从新游戏纯按键连续通关，共 15/15 关。** [一代 8 关](packages/jvm-oracle/regress/game1-campaign.txt)和[二代 7 关](packages/jvm-oracle/regress/game2-campaign.txt)各用一次连续回放，合计核对 13,648 帧状态和 11,882 帧整屏 RGB。结果限定在记录的路线、随机种子及采样帧内。系统字形、设备音色和真机时延单列，详见[验证方法](docs/04-验证方法-位级一致.md)。
 
 ## 文档
 

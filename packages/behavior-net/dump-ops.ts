@@ -14,6 +14,12 @@ import { createGame1Harness } from "./src/game1-adapter.ts";
 import { createGame2Harness } from "./src/game2-adapter.ts";
 import type { KeyInput, Scenario } from "./src/scenario.ts";
 
+// 本命令只输出 Graphics 层 takeOps() 捕获的 J2ME 调用。不要在每次贴图时再对
+// 离屏画布的全部历史做哈希，长关卡会反复处理同一段历史。行为快照仍用完整录制。
+class OracleContext extends RecordingContext {
+  override drawImage(): void {}
+}
+
 // 用法：dump-ops.ts <scenarioId>              —— 跑既有 behavior-net 场景
 //       dump-ops.ts --script <file> <1|2>     —— 跑外部输入脚本（差分模糊测试用）
 // 脚本为极简行格式（与 jvm-oracle 的 -Doracle.scriptFile 同格式，两侧吃同一份）：
@@ -78,7 +84,7 @@ try {
   const out: string[] = [];
   for (let f = 0; f < scn.frames; f++) {
     for (const inp of byFrame.get(f) ?? []) h.injectKey(inp.code, inp.down);
-    const ctx = new RecordingContext(h.width, h.height);
+    const ctx = new OracleContext(h.width, h.height);
     const g = new Graphics(ctx as unknown as CanvasRenderingContext2D, h.width, h.height);
     h.paint(g);
     if (DUMP_ACTORS) {

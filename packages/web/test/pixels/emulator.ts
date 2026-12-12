@@ -133,7 +133,7 @@ async function replayGame(dir: string, scene: Scene, script: Script) {
     join(import.meta.dirname, "GameReplay.java"), join(import.meta.dirname, "StateTrace.java"),
     join(import.meta.dirname, "results/ResultEntry.java")], options);
   const events = script.keys.map(key => key.join(" "));
-  await writeFile(join(dir, "input.txt"), [script.seed, script.save.join(" "), ...events].join("\n"));
+  await writeFile(join(dir, "input.txt"), [script.seed, script.save.join(" ") || "empty", ...events].join("\n"));
   await run("java", [
     ...javaOptions(dir), "--patch-module", "java.base=resources", "--add-opens", "java.base/res=ALL-UNNAMED",
     "-cp", classPath, "tjge.GameReplay", scene.frames.join(","), String(script.frames), String(scene.game),
@@ -143,8 +143,9 @@ async function replayGame(dir: string, scene: Scene, script: Script) {
   const size = scene.width * scene.height * 3;
   if (bytes.length !== scene.frames.length * size) throw new Error(`${scene.title} 回放输出长度异常 ${bytes.length}`);
   const states = (await readFile(join(dir, "states.csv"), "utf8")).trimEnd().split("\n");
+  const saves = (await readFile(join(dir, "saves.csv"), "utf8")).split("\n").filter(Boolean);
   const saved = (await readFile(join(dir, "saved.bin"))).join(",");
-  return { images: scene.frames.map((_, i) => bytes.subarray(i * size, (i + 1) * size)), states, saved };
+  return { images: scene.frames.map((_, i) => bytes.subarray(i * size, (i + 1) * size)), states, saved, saves };
 }
 
 async function sample(dir: string, scene: Scene) {

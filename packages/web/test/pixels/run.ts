@@ -6,14 +6,23 @@ import { build } from "vite";
 import { scenes } from "./cases.ts";
 import { capture } from "./emulator.ts";
 import { loadScript } from "./fixture.ts";
-import { verifyFrames, verifyStates } from "./compare.ts";
+import { frameVerifier, verifyStates } from "./compare.ts";
 import type * as Replay from "./browser.ts";
 
 const root = resolve(import.meta.dirname, "../..");
-const { values } = parseArgs({ options: { "web-only": { type: "boolean" }, game: { type: "string" } } });
+const { values } = parseArgs({ options: {
+  "web-only": { type: "boolean" }, game: { type: "string" }, campaign: { type: "boolean" },
+} });
 const live = !values["web-only"];
-const selected = scenes.filter(s => values.game === undefined || String(s.game) === values.game);
+const selected = scenes.filter(s => (values.game === undefined || String(s.game) === values.game)
+  && (!values.campaign || s.fixture?.mode === "campaign"));
 if (!selected.length) throw new Error("--game 只接受 1 或 2");
+for (const game of [1, 2]) {
+  if (values.game !== undefined && values.game !== String(game)) continue;
+  if (selected.filter(s => s.game === game && s.fixture?.mode === "campaign").length !== 1) {
+    throw new Error(`第${game}代缺少唯一的连续通关回放`);
+  }
+}
 
 // 复用 Web 的 Vite 路径映射，在内存打包测试入口，不启动开发服务器、不改 dist。
 async function renderWeb() {
@@ -43,7 +52,8 @@ async function renderWeb() {
       await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<html></html>" }));
       await page.goto("http://127.0.0.1/");
       await page.addScriptTag({ content: bundle.code });
-      const web: Buffer[] = [];
+      const reference = live ? await capture(scene, script) : undefined;
+      const web = frameVerifier(scene, reference?.images);
       await page.exposeFunction("sendFrames", (batch: string[]) => {
         for (const data of batch) web.push(Buffer.from(data, "base64"));
       });
@@ -55,9 +65,13 @@ async function renderWeb() {
         return PixelReplay.replay(scene, resources, script, sendFrames);
       }, { scene, resources, script });
       await page.close();
-      const reference = live ? await capture(scene, script) : undefined;
       if (script) verifyStates(scene, script, trace, reference);
-      verifyFrames(scene, web, reference?.images);
+      web.finish();
+      if (scene.fixture?.mode === "campaign") {
+        const wins = trace.states.flatMap((row, f, rows) =>
+          row.split(",")[1] === "16" && rows[f - 1]?.split(",")[1] !== "16" ? [f] : []);
+        console.log(`空存档连续通过 ${wins.length} 关，结算帧 F${wins.join("、F")}，已从片尾返回菜单，最终存档 ${trace.saved}`);
+      }
       states += trace.states.length;
       frames += scene.frames.length;
       pixels += scene.frames.length * scene.width * scene.height;

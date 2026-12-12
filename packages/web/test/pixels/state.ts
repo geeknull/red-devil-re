@@ -14,6 +14,9 @@ export const stateFields = [
   "save[0]", "save[1]", "save[2]", "save[3]", "save[4]",
 ] as const;
 
+// 连续通关额外读取一代当前 Boss 或二代最终 Boss，旧场景的状态列和指纹不变。
+export const campaignFields = [...stateFields, "bossX", "bossY", "bossHealth", "bossWaves"] as const;
+
 /** 每次 repaint 后采样。直接读取输入队列和内存中的有符号存档字节，不消费按键或读写存储。 */
 export function captureState(s: Game1["screen"] | Game2["canvas"], game: 1 | 2): string {
   const player = s.player;

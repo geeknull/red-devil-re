@@ -9,30 +9,37 @@ export interface Script {
   // 仅限独立的结算测试，每一项是该关强制进入胜利结算的帧号。
   settlements?: number[];
   seed: number;
-  save: number[];
+  save: number[]; // 空数组表示启动前不创建任何存档。
   keys: [frame: number, code: number, down: number][];
 }
 
 // 复用 jvm-oracle 回放。保留同一帧的事件顺序和连续按下同一键的事件。
-export function parseScript(text: string, last: number, game: 1 | 2): Script {
-  const [seedLine, lengthLine, saveLine, ...events] = text.split("\n")
+export function parseScript(text: string, last: number, game: 1 | 2, fresh = false): Script {
+  const [seedLine, lengthLine, ...events] = text.split("\n")
     .map(line => line.trim()).filter(line => line && !line.startsWith("#"));
   const seed = Number(/^seed=(-?\d+)$/.exec(seedLine)?.[1]);
   const frames = Number(/^frames=(\d+)$/.exec(lengthLine)?.[1]);
-  const save = /^save=(\d+(?:,\d+)*)$/.exec(saveLine)?.[1].split(",").map(Number);
+  if (fresh && events.some(line => line.startsWith("save="))) throw new Error("连续通关禁止预置存档");
+  const save = fresh ? [] : /^save=(\d+(?:,\d+)*)$/.exec(events.shift() ?? "")?.[1].split(",").map(Number);
   if (!Number.isSafeInteger(seed) || !Number.isSafeInteger(frames) || frames <= last
-      || save?.length !== (game === 1 ? 3 : 5) || save.some(b => b > 255)) {
+      || save?.length !== (fresh ? 0 : game === 1 ? 3 : 5) || save.some(b => b > 255)) {
     throw new Error("回放的种子、帧数或存档无效");
   }
   const keys: Script["keys"] = [];
+  let held: number | undefined;
   for (const event of events) {
     const [frame, code, down] = event.split(",").map(Number);
     if (!/^\d+,-?\d+,[01]$/.test(event) || frame < (keys.at(-1)?.[0] ?? 0) || frame >= frames
         || code !== (code | 0)) {
       throw new Error("回放按键无效或帧号乱序 " + event);
     }
+    if (fresh) {
+      if (down ? held !== undefined : held !== code) throw new Error("连续通关按键未配对 " + event);
+      held = down ? code : undefined;
+    }
     keys.push([frame, code, down]);
   }
+  if (held !== undefined) throw new Error("连续通关结束时按键未释放");
   return { frames, seed, save, keys };
 }
 
@@ -82,5 +89,5 @@ export async function loadScript(scene: Scene) {
   if (scene.fixture.mode === "results") return resultScript(scene.game);
   if (scene.fixture.mode === "mission") return missionScript(scene.game, scene.fixture.level);
   const path = join(import.meta.dirname, "../../../jvm-oracle/regress", scene.fixture.name + ".txt");
-  return parseScript(await readFile(path, "utf8"), scene.frames.at(-1)!, scene.game);
+  return parseScript(await readFile(path, "utf8"), scene.frames.at(-1)!, scene.game, scene.fixture.mode === "campaign");
 }

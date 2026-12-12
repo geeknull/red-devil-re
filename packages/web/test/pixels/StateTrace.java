@@ -22,7 +22,7 @@ public final class StateTrace {
         }
     }
 
-    public static String capture(tjge.a screen, boolean first) throws Exception {
+    public static String capture(tjge.a screen, boolean first, boolean campaign) throws Exception {
         StringJoiner row = new StringJoiner(",");
         Class<?> canvas = screen.getClass();
         // 帧号、界面、关卡、界面内计数、菜单选项、场景阶段、镜头和输入。
@@ -56,6 +56,12 @@ public final class StateTrace {
 
         byte[] save = (byte[]) (first ? read(canvas, null, "Q") : read(GameMIDlet.class, null, "k"));
         for (int i = 0; i < 5; i++) row.add(i < save.length ? Byte.toString(save[i]) : "");
+        if (campaign) {
+            Object boss = first ? read(canvas, screen, "n") : read(tjge.c.class, null, "f");
+            Class<?> parent = tjge.c.class.getSuperclass();
+            fields(row, parent, boss, first ? "C" : "u", first ? "D" : "v");
+            fields(row, tjge.c.class, boss, first ? "f" : "c", first ? "g" : null);
+        }
         return row.toString();
     }
 }

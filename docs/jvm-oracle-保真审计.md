@@ -1,5 +1,20 @@
 # jvm-oracle 保真审计 —— 「谁来验证验证者」
 
+## 2026-12-12　从空存档到片尾的复核
+
+下文 2026 年 8 月关于二代任务二、三、五（索引 1、2、4）“不可达”的判断已被实际按键回放推翻。早期探针没找到路线。现有两条连续输入都从新游戏开始，验证范围与逐关结算帧见[验证方法](04-验证方法-位级一致.md#空存档连续通关)。
+
+| 回放 | 帧数 | 两端逐字节一致的绘制调用 | 原包路径断言 |
+|---|---:|---:|---|
+| [一代](../packages/jvm-oracle/regress/game1-campaign.txt) | 7,160 | 379,499 | [8 次结算、剧终、主菜单](../packages/jvm-oracle/coverage/game1-campaign.cover) |
+| [二代](../packages/jvm-oracle/regress/game2-campaign.txt) | 6,488 | 877,292 | [7 次结算、水花、片尾、主菜单](../packages/jvm-oracle/coverage/game2-campaign.cover) |
+
+二代末关的水花暴露了另一处反编译错误。原版 `tjge.k.b()` 在字节码偏移 561 调用一次 `j.c(20,-1)`，567 的 `dup` 和 568 的 `astore_2` 留下同一对象的引用，573 和 585 分别向它写入横纵坐标。CFR 的 [k.java 第 92–94 行](../reverse/game2/2-decompiled-cfr/tjge/k.java#L92-L94)多写了一次工厂调用，原移植也分配了两个对象。第一组应在 (148,163) 生成一朵水花，实际拆成了 (0,163) 与 (148,0) 两朵。F5832 整屏相差 9 个像素，F5833 相差 125 个，F5834 相差 173 个。全程共 21 组、63 帧。修正 [ProjectileActor](../packages/game2/src/ProjectileActor.ts#L151) 后全程绘制调用一致，水花相关帧的整屏 RGB 差异为零。
+
+`pnpm verify` 会重跑两条输入。语义对照直接采集 Graphics 的 J2ME 调用，跳过对离屏历史的重复哈希。行为快照仍走完整的 Canvas 录制，`pnpm test:campaign` 另用原始 JAR 和浏览器核对实际画面。
+
+## 初次审计及历次调查记录
+
 > oracle（`packages/jvm-oracle/`）跑的是**原版未修改的字节码**，但它依赖的 MIDP/Nokia 桩
 > 是**我方自写**的。**若桩错，oracle 会自信地说谎**——这比没有 oracle 更危险。
 > 本文是对该风险的机械审计：把原版实际调用的每一个平台 API 逐个定性，不留「未知」。

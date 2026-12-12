@@ -11,6 +11,7 @@
     "test:behavior": "node --experimental-transform-types packages/behavior-net/run.ts",
     "test:controls": "node packages/web/test/controls/run.ts",
     "test:pixels": "node packages/web/test/pixels/run.ts",
+    "test:campaign": "node packages/web/test/pixels/run.ts --campaign",
     "bless:behavior": "node --experimental-transform-types packages/behavior-net/bless.ts",
     "oracle:diff": "packages/jvm-oracle/diff.sh",
     "oracle:run": "packages/jvm-oracle/run.sh",

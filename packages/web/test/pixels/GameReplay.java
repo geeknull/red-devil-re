@@ -39,14 +39,20 @@ public final class GameReplay {
 
         try (Scanner input = new Scanner(Path.of("input.txt"));
              var states = Files.newBufferedWriter(Path.of("states.csv"));
+             var saves = Files.newBufferedWriter(Path.of("saves.csv"));
              var out = new BufferedOutputStream(Files.newOutputStream(Path.of("frames.rgb")))) {
             long seed = input.nextLong();
-            byte[] save = new byte[first ? 3 : 5];
-            for (int i = 0; i < save.length; i++) save[i] = (byte) input.nextInt();
             String storeName = first ? "TGS_CT" : "REDDEVIL2";
-            var store = RecordStore.openRecordStore(storeName, true);
-            store.addRecord(save, 0, save.length);
-            store.closeRecordStore();
+            boolean campaign = input.hasNext("empty");
+            if (campaign) {
+                input.next(); // 连续通关用全新临时目录，首次读写完全交给游戏。
+            } else {
+                byte[] save = new byte[first ? 3 : 5];
+                for (int i = 0; i < save.length; i++) save[i] = (byte) input.nextInt();
+                var store = RecordStore.openRecordStore(storeName, true);
+                store.addRecord(save, 0, save.length);
+                store.closeRecordStore();
+            }
 
             var screen = new GameMIDlet().a;
             // 两个原包的画布类都叫 tjge.a，定时线程、帧计数和状态字段的混淆名不同。
@@ -63,6 +69,9 @@ public final class GameReplay {
             var counter = screen.getClass().getDeclaredField(first ? "o" : "i");
             byte[] rgb = new byte[width * height * 3];
             int next = input.hasNext() ? input.nextInt() : -1;
+            var uiField = screen.getClass().getDeclaredField(first ? "p" : "b");
+            uiField.setAccessible(true);
+            int previous = -1;
             int index = 0;
             for (int f = 0; f < length; f++) {
                 // 只有定向结算测试传入此参数。正常回放全部由按键驱动。
@@ -78,8 +87,19 @@ public final class GameReplay {
                 screen.graphics.reset(0, 0, width, height);
                 screen.paint(screen.graphics);
                 if (counter.getInt(screen) != f + 1) throw new IllegalStateException("原版帧号错位 F" + f);
-                states.write(StateTrace.capture(screen, first));
+                states.write(StateTrace.capture(screen, first, campaign));
                 states.write('\n');
+                if (campaign) {
+                    int ui = uiField.getInt(screen);
+                    if (previous == 16 && (ui == 2 || (!first && ui == 21))) {
+                        var progress = RecordStore.openRecordStore(storeName, false);
+                        saves.write(Integer.toString(f));
+                        for (byte value : progress.getRecord(1)) saves.write("," + value);
+                        saves.write('\n');
+                        progress.closeRecordStore();
+                    }
+                    previous = ui;
+                }
                 if (index >= frames.length || frames[index] != f) continue;
                 index++;
                 int i = 0;
@@ -91,7 +111,7 @@ public final class GameReplay {
                 if (i != rgb.length) throw new IllegalStateException("原版画布尺寸异常");
                 out.write(rgb);
             }
-            store = RecordStore.openRecordStore(storeName, false);
+            var store = RecordStore.openRecordStore(storeName, false);
             Files.write(Path.of("saved.bin"), store.getRecord(1));
             store.closeRecordStore();
             if (index != frames.length || next != -1) throw new IllegalStateException("存在未采样的帧或未处理的按键");
