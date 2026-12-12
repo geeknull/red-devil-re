@@ -24,7 +24,7 @@ async function prepare(dir: string, scene: Scene) {
   const jar = join(root, "reverse/game" + scene.game, "0-jar", scene.jar);
   await writeFile(join(dir, "game.jar"), await checked(jar, scene.jarHash));
   await writeFile(join(dir, "lr.jar"), await checked(emulator, lrHash));
-  if (scene.game === 2) return;
+  if (scene.game === 2 || scene.fixture) return;
 
   // 只在空的临时目录准备 TGS_CT 第一条记录，不依赖本机曾启动过游戏。
   const rms = join(dir, "rms/Sina-RedDevil");
@@ -108,8 +108,8 @@ export async function capture(scene: Scene, script?: Script): Promise<Buffer[]> 
   try {
     await prepare(dir, scene);
     if (scene.fixture) {
-      if (!script || scene.game !== 2) throw new Error("实战场景缺少二代回放");
-      return await replayGame2(dir, scene, script, scene.fixture.result);
+      if (!script) throw new Error("实战场景缺少回放");
+      return await replayGame(dir, scene, script, scene.fixture.result);
     }
     return await sample(dir, scene);
   } finally {
@@ -121,7 +121,7 @@ function javaOptions(dir: string) {
   return ["-Djava.awt.headless=true", "-Dfile.encoding=ISO_8859_1", "-Duser.home=" + dir, "-Djava.io.tmpdir=" + dir];
 }
 
-async function replayGame2(dir: string, scene: Scene, script: Script, result: number) {
+async function replayGame(dir: string, scene: Scene, script: Script, result: number) {
   const run = promisify(execFile);
   const options = { cwd: dir, env: { ...process.env, HOME: dir }, timeout: 60_000 };
   const classPath = [".", "game.jar", "lr.jar"].join(delimiter);
@@ -129,12 +129,12 @@ async function replayGame2(dir: string, scene: Scene, script: Script, result: nu
   // 游戏类直接从已核验的原包加载，时钟和字节码均不修改。
   await mkdir(join(dir, "resources"));
   await run("jar", ["xf", "../game.jar", "res"], { ...options, cwd: join(dir, "resources") });
-  await run("javac", ["-encoding", "UTF-8", "-cp", classPath, "-d", ".", join(import.meta.dirname, "Game2Replay.java")], options);
+  await run("javac", ["-encoding", "UTF-8", "-cp", classPath, "-d", ".", join(import.meta.dirname, "GameReplay.java")], options);
   const events = script.keys.map(key => key.join(" "));
   await writeFile(join(dir, "input.txt"), [script.seed, script.save.join(" "), ...events].join("\n"));
   await run("java", [
     ...javaOptions(dir), "--patch-module", "java.base=resources", "--add-opens", "java.base/res=ALL-UNNAMED",
-    "-cp", classPath, "tjge.Game2Replay", scene.frames.join(","), String(result),
+    "-cp", classPath, "tjge.GameReplay", scene.frames.join(","), String(result), String(scene.game),
   ], options);
   const bytes = await readFile(join(dir, "frames.rgb"));
   const size = scene.width * scene.height * 3;

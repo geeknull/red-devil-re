@@ -1,5 +1,7 @@
 // 只由像素测试打包。每个场景在独立的浏览器上下文运行，使用项目实际的 Canvas 绘制实现。
-import { configureScreen, Graphics, Image, registerImage, registerResource, ResourceArchive } from "@red-devil/j2me-shim";
+import {
+  type Canvas, configureScreen, drawPixels4444, Graphics, Image, registerImage, registerResource, ResourceArchive,
+} from "@red-devil/j2me-shim";
 import { GameMIDlet as Game1 } from "@red-devil/game1";
 import { GameMIDlet as Game2, TileSheet } from "@red-devil/game2";
 import { save, type Scene } from "./cases.ts";
@@ -30,6 +32,29 @@ function checkLines() {
           throw new Error(`drawLine(${[x1, y1, x2, y2]}) 在 (${x},${y}) 的颜色或透明度不符`);
         }
       }
+    }
+  }
+}
+
+function checkOverlays() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 4;
+  canvas.height = 2;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  const g = new Graphics(ctx, 4, 2);
+  // 任务四 F849 左上角为 #311042，F850 叠加 0x2000。暂停遮罩为 0x601b。
+  g.setColor(0x311042);
+  g.fillRect(0, 0, 4, 2);
+  g.translate(1, 0);
+  g.setClip(0, 0, 2, 2);
+  const pixels = Int16Array.of(0, 0x2000, 0x601b, 0xffff, 0, 0xf123, 0x0123, 0xffff);
+  drawPixels4444(g, pixels, 1, 4, 0, 0, 3, 2);
+  const data = ctx.getImageData(0, 0, 4, 2).data;
+  const expected = [0x311042, 0x2a0d39, 0x1d1072, 0x311042, 0x311042, 0x112233, 0x311042, 0x311042];
+  for (const [i, rgb] of expected.entries()) {
+    const p = i * 4;
+    if (((data[p] << 16) | (data[p + 1] << 8) | data[p + 2]) !== rgb || data[p + 3] !== 255) {
+      throw new Error(`ARGB4444 遮罩在 (${i % 4},${i >> 2}) 的颜色或透明度不符`);
     }
   }
 }
@@ -78,6 +103,7 @@ export async function replay(
 ) {
   checkLines();
   const { game, width, height, frames } = scene;
+  if (game === 1) checkOverlays();
   await loadImages(game, resources);
   const screen = document.createElement("canvas");
   configureScreen({ width, height, scale: 1, screen });
@@ -85,31 +111,40 @@ export async function replay(
   ctx.imageSmoothingEnabled = false;
   // 分批穿过浏览器协议，避免一次序列化数百帧的 Base64。
   const batch: string[] = [];
-  const capture = async () => {
-    batch.push(rgb24(ctx));
-    if (batch.length === 24) await send(batch.splice(0));
+  const keys = script?.keys ?? (game === 1 ? [[100, -2, 1], [101, -2, 0], [130, 48, 1], [131, 48, 0]] : []);
+  const play = async (s: Canvas, check?: (frame: number) => void) => {
+    let next = 0, index = 0;
+    for (let f = 0; f <= frames.at(-1)!; f++) {
+      while (keys[next]?.[0] === f) {
+        const [, code, down] = keys[next++];
+        if (down) s.keyPressed(code);
+        else s.keyReleased(code);
+      }
+      s.repaint();
+      if (frames[index] !== f) continue;
+      index++;
+      check?.(f);
+      batch.push(rgb24(ctx));
+      if (batch.length === 24) await send(batch.splice(0));
+    }
+    if (batch.length) await send(batch);
   };
 
   // 关闭构造期的定时循环。走正式的离屏缓冲和 repaint，保留前帧像素。
+  let state: number;
   if (game === 1) {
-    localStorage.setItem("TGS_CT", save.join(","));
+    localStorage.setItem("TGS_CT", (script?.save ?? save).join(","));
     const midlet = new Game1();
     const s = midlet.screen;
     (s as unknown as { loopThread: unknown }).loopThread = null;
-    Game1.random.setSeed(12345);
+    Game1.random.setSeed(script?.seed ?? 12345);
     midlet.startApp();
-    for (let f = 0; f <= frames.at(-1)!; f++) {
-      if (f === 100) s.keyPressed(-2);
-      if (f === 101) s.keyReleased(-2);
-      if (f === 130) s.keyPressed(48);
-      if (f === 131) s.keyReleased(48);
-      s.repaint();
-      if (!frames.includes(f)) continue;
-      if (s.levelIndex !== 5 || s.cameraX >> 10 !== 4 || s.cameraY >> 10 !== 176) {
+    await play(s, f => {
+      if (!script && (s.levelIndex !== 5 || s.cameraX >> 10 !== 4 || s.cameraY >> 10 !== 176)) {
         throw new Error(`F${f} 没有进入任务六预期的开场位置`);
       }
-      await capture();
-    }
+    });
+    state = s.state;
   } else {
     if (script) localStorage.setItem("REDDEVIL2", script.save.join(","));
     const midlet = new Game2();
@@ -118,20 +153,10 @@ export async function replay(
     s.mainThread = null;
     Game2.random.setSeed(script?.seed ?? 12345);
     midlet.startApp();
-    const keys = script?.keys ?? [];
-    let next = 0;
-    for (let f = 0; f <= frames.at(-1)!; f++) {
-      while (keys[next]?.[0] === f) {
-        const [, code, down] = keys[next++];
-        if (down) s.keyPressed(code);
-        else s.keyReleased(code);
-      }
-      s.repaint();
-      if (frames.includes(f)) await capture();
-    }
-    if (scene.fixture && s.uiState !== scene.fixture.result) {
-      throw new Error(`${scene.title} 未进入预期结算状态，实际 ${s.uiState}`);
-    }
+    await play(s);
+    state = s.uiState;
   }
-  if (batch.length) await send(batch);
+  if (scene.fixture && state !== scene.fixture.result) {
+    throw new Error(`${scene.title} 未进入预期结算状态，实际 ${state}`);
+  }
 }

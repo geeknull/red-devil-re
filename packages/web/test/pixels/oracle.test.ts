@@ -14,13 +14,14 @@ const scene = { ...scenes[0], frames: [213], rgbHash: sha256(frame) };
 test("按键回放保留重复按下和同帧事件顺序，拒绝乱序、缺帧、坏存档和非法键值", () => {
   const header = "# 二代\nseed=54321\nframes=3\nsave=0,0,1,0,0\n";
   const keys = "0,49,1\n1,49,1\n1,49,0\n1,-22,1";
-  assert.deepEqual(parseScript(header + keys, 2), {
+  assert.deepEqual(parseScript(header + keys, 2, 2), {
     seed: 54321, save: [0, 0, 1, 0, 0], keys: [[0, 49, 1], [1, 49, 1], [1, 49, 0], [1, -22, 1]],
   });
-  assert.throws(() => parseScript(header, 3), /帧数/);
-  assert.throws(() => parseScript(header.replace("1,0,0", "256,0,0"), 2), /存档/);
+  assert.throws(() => parseScript(header, 3, 2), /帧数/);
+  assert.throws(() => parseScript(header, 2, 1), /存档/);
+  assert.throws(() => parseScript(header.replace("1,0,0", "256,0,0"), 2, 2), /存档/);
   for (const event of ["1,5,1\n0,5,0", "3,5,1", "0,5,2", "1,,1"]) {
-    assert.throws(() => parseScript(header + event, 2), /按键/);
+    assert.throws(() => parseScript(header + event, 2, 2), /按键/);
   }
 });
 

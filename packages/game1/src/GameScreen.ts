@@ -19,8 +19,7 @@
  * 必要偏差（位级/逻辑一致，仅平台桥接处）：
  *   - extends FullCanvas → shim Canvas（全屏画布等价）。
  *   - Font.getFont(...)+setFont(...)：shim 无 Font，绘制用系统字体近似，故 setFont 整体省略并注释。
- *   - DirectGraphics(this.K)+drawPixels(short[],...)：shim 无 DirectGraphics，按 game1 像素管线
- *     用 RGB4444 short→ARGB 解码后经 Image.createRGBImage 生成图再 drawImage 贴出（见 b_G / paint case1,13）。
+ *   - DirectGraphics.drawPixels(short[],...) 由 shim 的 drawPixels4444 处理开机、暂停和过场遮罩。
  *   - Image.createImage(byte[],off,len)（仅 f_I 内）→ getCachedImage("/res/image.bin", i)（按索引取预解码图）。
  *   - new Sound(byte[],gain)：第二参原为增益档，这里作为 Sound type 传入（音频暂静音，调用保留）。
  *   - RecordStore（RMS 存档，c_I）：shim 无 RMS，用 localStorage 复刻 3 字节存档读写，控制流保持一致。
@@ -34,6 +33,7 @@ import {
   Font,
   getResourceAsStream,
   getCachedImage,
+  drawPixels4444,
   Sound,
 } from "@red-devil/j2me-shim";
 import { GameMIDlet } from "./GameMIDlet.ts";
@@ -432,7 +432,7 @@ export class GameScreen extends Canvas {
       // this.K = DirectUtils.getDirectGraphics(var1_1);
       // K.drawPixels(J, true, 0, 72, 57, 60, 72, 48, 0, 4444);
       this.directGraphics = graphics;
-      this.drawPixels(graphics, this.pixelBuffer, 0, 72, 57, 60, 72, 48);
+      drawPixels4444(graphics, this.pixelBuffer, 0, 72, 57, 60, 72, 48);
       return;
     }
     if (this.stateTimer !== 42) return;
@@ -978,8 +978,8 @@ export class GameScreen extends Canvas {
     graphics.drawRect(44, 45, 88, 78);
     // this.K = DirectUtils.getDirectGraphics(var1_1);
     this.directGraphics = graphics;
-    this.drawPixels(graphics, this.pixelBuffer, 0, 87, 45, 46, 87, 39);
-    this.drawPixels(graphics, this.pixelBuffer, 0, 87, 45, 85, 87, 38);
+    drawPixels4444(graphics, this.pixelBuffer, 0, 87, 45, 46, 87, 39);
+    drawPixels4444(graphics, this.pixelBuffer, 0, 87, 45, 85, 87, 38);
     {
       let var6_13 = 0;
       let var7_15 = 0;
@@ -2141,7 +2141,7 @@ export class GameScreen extends Canvas {
     this.directGraphics = graphics;
     let segIdx = 0;
     while (segIdx < 13) {
-      this.drawPixels(graphics, this.pixelBuffer, 0, 176, 0, 16 * segIdx, 176, 16);
+      drawPixels4444(graphics, this.pixelBuffer, 0, 176, 0, 16 * segIdx, 176, 16);
       ++segIdx;
     }
   }
@@ -2614,45 +2614,5 @@ export class GameScreen extends Canvas {
       return;
     }
     graphics.drawString(GameScreen.currentText!.substring(lineStart, crIndex), x, y, 20);
-  }
-
-  /**
-   * DirectGraphics.drawPixels 复刻（RGB4444，processAlpha=true，format=4444）。
-   * 偏差：shim 无 DirectGraphics；按 game1 像素管线把 short[] 的 0xARGB(4444) 段
-   *   解码为 0xAARRGGBB，经 Image.createRGBImage 生成图后 drawImage 贴到 (x,y)。
-   * 对应原签名：drawPixels(pixels, transparency=true, offset, scanlength,
-   *   x, y, width, height, manipulation=0, format=4444)。
-   */
-  private drawPixels(
-    graphics: Graphics,
-    pixels: Int16Array,
-    offset: number,
-    scanlength: number,
-    x: number,
-    y: number,
-    width: number,
-    height: number
-  ): void {
-    const argb = new Int32Array(width * height);
-    let idx = 0;
-    let row = offset;
-    for (let yy = 0; yy < height; yy++) {
-      for (let xx = 0; xx < width; xx++) {
-        const p = pixels[row + xx] & 0xffff; // 0xARGB4444
-        const a4 = (p >> 12) & 0xf;
-        const r4 = (p >> 8) & 0xf;
-        const g4 = (p >> 4) & 0xf;
-        const b4 = p & 0xf;
-        // 4bit → 8bit 扩展（高低位复制）
-        const av = (a4 << 4) | a4;
-        const rv = (r4 << 4) | r4;
-        const gv = (g4 << 4) | g4;
-        const bv = (b4 << 4) | b4;
-        argb[idx++] = ((av << 24) | (rv << 16) | (gv << 8) | bv) | 0;
-      }
-      row += scanlength;
-    }
-    const img = Image.createRGBImage(argb, width, height, true);
-    graphics.drawImage(img, x, y, 20); // anchor TOP|LEFT
   }
 }

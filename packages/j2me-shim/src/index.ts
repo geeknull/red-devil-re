@@ -3,6 +3,7 @@
  * 在 TS+Canvas 上复刻原语，保证逐行移植的游戏逻辑位级一致。
  */
 export { Random } from "./Random.ts";
+export { drawPixels4444 } from "./DirectGraphics.ts";
 export {
   ByteReader,
   ResourceArchive,

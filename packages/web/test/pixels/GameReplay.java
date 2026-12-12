@@ -11,9 +11,7 @@ import org.recompile.mobile.Mobile;
 import org.recompile.mobile.MobilePlatform;
 
 /** 在 FreeJ2ME-Plus 1.52 的 LCDUI 上逐帧运行原包，避免实时按键错过逻辑帧。 */
-public final class Game2Replay {
-    private static final int WIDTH = 176, HEIGHT = 204;
-
+public final class GameReplay {
     public static void main(String[] args) {
         try {
             run(args);
@@ -27,33 +25,40 @@ public final class Game2Replay {
     private static void run(String[] args) throws Exception {
         int[] frames = Arrays.stream(args[0].split(",")).mapToInt(Integer::parseInt).toArray();
         int expectedState = Integer.parseInt(args[1]);
+        boolean first = args[2].equals("1");
+        int width = 176, height = first ? 208 : 204;
         MobilePlatform.isLibretro = true;
-        Mobile.setPlatform(new MobilePlatform(WIDTH, HEIGHT), () -> {});
+        Mobile.setPlatform(new MobilePlatform(width, height), () -> {});
         Mobile.sound = false;
         if (!Mobile.getPlatform().load(Path.of("game.jar").toUri().toString())) {
-            throw new IllegalStateException("FreeJ2ME 未加载二代 JAR");
+            throw new IllegalStateException("FreeJ2ME 未加载游戏 JAR");
         }
         Mobile.sound = false;
 
         try (Scanner input = new Scanner(Path.of("input.txt"));
              var out = new BufferedOutputStream(Files.newOutputStream(Path.of("frames.rgb")))) {
             long seed = input.nextLong();
-            byte[] save = new byte[5];
+            byte[] save = new byte[first ? 3 : 5];
             for (int i = 0; i < save.length; i++) save[i] = (byte) input.nextInt();
-            var store = RecordStore.openRecordStore("REDDEVIL2", true);
+            var store = RecordStore.openRecordStore(first ? "TGS_CT" : "REDDEVIL2", true);
             store.addRecord(save, 0, save.length);
             store.closeRecordStore();
 
             var screen = new GameMIDlet().a;
-            // 不调用异步 setCurrent。停止构造器启动的 80ms 循环，再独占画布。
-            Thread timer = screen.w;
-            screen.w = null;
+            // 两个原包的画布类都叫 tjge.a，定时线程、帧计数和状态字段的混淆名不同。
+            // 不调用异步 setCurrent。停止构造器启动的循环，再独占画布。
+            var timerField = screen.getClass().getDeclaredField(first ? "aa" : "w");
+            timerField.setAccessible(true);
+            Thread timer = (Thread) timerField.get(screen);
+            timerField.set(screen, null);
             timer.interrupt();
             timer.join(2000);
             if (timer.isAlive()) throw new IllegalStateException("游戏定时线程未退出");
             GameMIDlet.c.setSeed(seed);
 
-            byte[] rgb = new byte[WIDTH * HEIGHT * 3];
+            var counter = screen.getClass().getDeclaredField(first ? "o" : "i");
+            var state = screen.getClass().getDeclaredField(first ? "p" : "b");
+            byte[] rgb = new byte[width * height * 3];
             int next = input.hasNext() ? input.nextInt() : -1;
             int index = 0;
             for (int f = 0; f <= frames[frames.length - 1]; f++) {
@@ -64,9 +69,9 @@ public final class Game2Replay {
                     next = input.hasNext() ? input.nextInt() : -1;
                 }
                 // 与模拟器 Canvas.repaintRequest 相同，先重置整屏绘图状态，再调用原版 paint。
-                screen.graphics.reset(0, 0, WIDTH, HEIGHT);
+                screen.graphics.reset(0, 0, width, height);
                 screen.paint(screen.graphics);
-                if (screen.i != f + 1) throw new IllegalStateException("原版帧号错位 F" + f);
+                if (counter.getInt(screen) != f + 1) throw new IllegalStateException("原版帧号错位 F" + f);
                 if (frames[index] != f) continue;
                 index++;
                 int i = 0;
@@ -78,7 +83,8 @@ public final class Game2Replay {
                 if (i != rgb.length) throw new IllegalStateException("原版画布尺寸异常");
                 out.write(rgb);
             }
-            if (screen.b != expectedState) throw new IllegalStateException("原版结算状态异常 " + screen.b);
+            int actual = state.getInt(screen);
+            if (actual != expectedState) throw new IllegalStateException("原版结算状态异常 " + actual);
         }
     }
 }
