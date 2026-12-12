@@ -1,12 +1,71 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Graphics } from "../../../j2me-shim/src/Graphics.ts";
+import type { Image } from "../../../j2me-shim/src/Image.ts";
+import { Canvas } from "../../../j2me-shim/src/Runtime.ts";
 import { scenes } from "./cases.ts";
 import { sha256, verifyFrames } from "./compare.ts";
 import { checkHeader, reader, stableChanges } from "./emulator.ts";
+import { loadScript, parseScript } from "./fixture.ts";
 
 const frame = Buffer.alloc(176 * 208 * 3);
 const scene = { ...scenes[0], frames: [213], rgbHash: sha256(frame) };
+
+test("按键回放保留重复按下和同帧事件顺序，拒绝乱序、缺帧、坏存档和非法键值", () => {
+  const header = "# 二代\nseed=54321\nframes=3\nsave=0,0,1,0,0\n";
+  const keys = "0,49,1\n1,49,1\n1,49,0\n1,-22,1";
+  assert.deepEqual(parseScript(header + keys, 2), {
+    seed: 54321, save: [0, 0, 1, 0, 0], keys: [[0, 49, 1], [1, 49, 1], [1, 49, 0], [1, -22, 1]],
+  });
+  assert.throws(() => parseScript(header, 3), /帧数/);
+  assert.throws(() => parseScript(header.replace("1,0,0", "256,0,0"), 2), /存档/);
+  for (const event of ["1,5,1\n0,5,0", "3,5,1", "0,5,2", "1,,1"]) {
+    assert.throws(() => parseScript(header + event, 2), /按键/);
+  }
+});
+
+test("实战样本保留镜像旋转和结算的目标帧号，以及触发二段跳的连续按键", async () => {
+  const win = scenes.find(s => s.fixture?.name === "game2-beat-level0")!;
+  const lose = scenes.find(s => s.fixture?.name === "game2-fail-level2")!;
+  for (const f of [208, 562, 563, 659, 667]) assert.ok(win.frames.includes(f));
+  for (const f of [371, 379]) assert.ok(lose.frames.includes(f));
+  const script = await loadScript(win);
+  assert.deepEqual(script?.keys.filter(([f]) => f === 561 || f === 562), [[561, 49, 1], [562, 49, 1]]);
+});
+
+test("重绘结束或抛错后恢复整屏裁剪，下一帧无需主动设裁剪区", () => {
+  const stack: boolean[] = [];
+  let clipped = false;
+  const ctx = {
+    save() { stack.push(clipped); },
+    restore() { clipped = stack.pop() ?? clipped; },
+    beginPath() {}, rect() {}, clip() { clipped = true; }, translate() {},
+    drawImage() { throw new Error("贴图失败"); },
+  } as unknown as CanvasRenderingContext2D;
+  class Screen extends Canvas {
+    frame = 0;
+    paint(g: Graphics) {
+      assert.equal(clipped, false);
+      if (++this.frame === 4) return;
+      g.setClip(0, 195, 11, 9);
+      assert.equal(clipped, true);
+      if (this.frame === 2) throw new Error("绘制中断");
+      if (this.frame === 3) {
+        // 游戏会捕获绘制异常。drawRegion 的内部变换也必须在异常时释放。
+        const img = { oracleId: "test", source() {} } as unknown as Image;
+        assert.throws(() => g.drawRegion(img, 0, 0, 1, 1, 0, 0, 0, 20), /贴图失败/);
+      }
+    }
+  }
+  const screen = new Screen();
+  screen.bindScreen({ drawImage() {} } as unknown as CanvasRenderingContext2D, ctx, {});
+  screen.repaint();
+  assert.equal(clipped, false);
+  assert.throws(() => screen.repaint(), /绘制中断/);
+  screen.repaint();
+  screen.repaint();
+  assert.equal(stack.length, 0);
+});
 
 test("横竖线和单点覆盖两端，斜线与后续绘制保留原样式", () => {
   const caps: string[] = [];

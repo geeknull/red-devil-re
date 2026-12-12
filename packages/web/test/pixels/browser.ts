@@ -3,6 +3,7 @@ import { configureScreen, Graphics, Image, registerImage, registerResource, Reso
 import { GameMIDlet as Game1 } from "@red-devil/game1";
 import { GameMIDlet as Game2, TileSheet } from "@red-devil/game2";
 import { save, type Scene } from "./cases.ts";
+import type { Script } from "./fixture.ts";
 
 // 透明背景还能发现半覆盖的端点。平移 (1,1) 后按裁剪区内的屏幕坐标核对。
 function checkLines() {
@@ -71,7 +72,10 @@ function rgb24(ctx: CanvasRenderingContext2D): string {
   return btoa(data);
 }
 
-export async function replay(scene: Scene, resources: Record<string, string>) {
+export async function replay(
+  scene: Scene, resources: Record<string, string>, script: Script | undefined,
+  send: (batch: string[]) => Promise<void>,
+) {
   checkLines();
   const { game, width, height, frames } = scene;
   await loadImages(game, resources);
@@ -79,36 +83,55 @@ export async function replay(scene: Scene, resources: Record<string, string>) {
   configureScreen({ width, height, scale: 1, screen });
   const ctx = screen.getContext("2d", { willReadFrequently: true })!;
   ctx.imageSmoothingEnabled = false;
-  const graphics = new Graphics(ctx, width, height);
-  const result: string[] = [];
+  // 分批穿过浏览器协议，避免一次序列化数百帧的 Base64。
+  const batch: string[] = [];
+  const capture = async () => {
+    batch.push(rgb24(ctx));
+    if (batch.length === 24) await send(batch.splice(0));
+  };
 
-  // 与 behavior-net 相同，关闭构造期的定时循环，按逻辑帧推进。
+  // 关闭构造期的定时循环。走正式的离屏缓冲和 repaint，保留前帧像素。
   if (game === 1) {
     localStorage.setItem("TGS_CT", save.join(","));
-    const { screen: s } = new Game1();
+    const midlet = new Game1();
+    const s = midlet.screen;
     (s as unknown as { loopThread: unknown }).loopThread = null;
     Game1.random.setSeed(12345);
+    midlet.startApp();
     for (let f = 0; f <= frames.at(-1)!; f++) {
       if (f === 100) s.keyPressed(-2);
       if (f === 101) s.keyReleased(-2);
       if (f === 130) s.keyPressed(48);
       if (f === 131) s.keyReleased(48);
-      s.paint(graphics);
+      s.repaint();
       if (!frames.includes(f)) continue;
       if (s.levelIndex !== 5 || s.cameraX >> 10 !== 4 || s.cameraY >> 10 !== 176) {
         throw new Error(`F${f} 没有进入任务六预期的开场位置`);
       }
-      result.push(rgb24(ctx));
+      await capture();
     }
   } else {
-    const { canvas: s } = new Game2();
+    if (script) localStorage.setItem("REDDEVIL2", script.save.join(","));
+    const midlet = new Game2();
+    const s = midlet.canvas;
     s.running = false;
     s.mainThread = null;
-    Game2.random.setSeed(12345);
+    Game2.random.setSeed(script?.seed ?? 12345);
+    midlet.startApp();
+    const keys = script?.keys ?? [];
+    let next = 0;
     for (let f = 0; f <= frames.at(-1)!; f++) {
-      s.paint(graphics);
-      if (frames.includes(f)) result.push(rgb24(ctx));
+      while (keys[next]?.[0] === f) {
+        const [, code, down] = keys[next++];
+        if (down) s.keyPressed(code);
+        else s.keyReleased(code);
+      }
+      s.repaint();
+      if (frames.includes(f)) await capture();
+    }
+    if (scene.fixture && s.uiState !== scene.fixture.result) {
+      throw new Error(`${scene.title} 未进入预期结算状态，实际 ${s.uiState}`);
     }
   }
-  return result;
+  if (batch.length) await send(batch);
 }

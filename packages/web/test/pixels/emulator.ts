@@ -1,12 +1,14 @@
-// FreeJ2ME-Plus v1.52 的 libretro 前端。只通过独立子进程的标准输入输出交互。
+// FreeJ2ME-Plus v1.52。短片段使用 libretro 前端，实战回放用同一 JAR 的 LCDUI。
 // 协议见 https://github.com/TASEmulators/freej2me-plus/blob/1.52/src/org/recompile/freej2me/Libretro.java
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
 import { save, type Scene } from "./cases.ts";
 import { sha256 } from "./compare.ts";
+import type { Script } from "./fixture.ts";
 
 const root = resolve(import.meta.dirname, "../../../..");
 const emulator = process.env.FREEJ2ME_LR_JAR ?? join(root, "tools/emulator/freej2me-v1.52/freej2me-lr.jar");
@@ -101,22 +103,50 @@ function startsScene(scene: Scene, frame: Buffer) {
   return sha256(frame.subarray(176 * 176 * 3, 179 * 176 * 3)) === "28b535d73498e28e195701a235efb943d52e0faec9df83317500bd58cee290e4";
 }
 
-export async function capture(scene: Scene): Promise<Buffer[]> {
+export async function capture(scene: Scene, script?: Script): Promise<Buffer[]> {
   const dir = await mkdtemp(join(tmpdir(), "red-devil-pixels-"));
   try {
     await prepare(dir, scene);
+    if (scene.fixture) {
+      if (!script || scene.game !== 2) throw new Error("实战场景缺少二代回放");
+      return await replayGame2(dir, scene, script, scene.fixture.result);
+    }
     return await sample(dir, scene);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
+function javaOptions(dir: string) {
+  return ["-Djava.awt.headless=true", "-Dfile.encoding=ISO_8859_1", "-Duser.home=" + dir, "-Djava.io.tmpdir=" + dir];
+}
+
+async function replayGame2(dir: string, scene: Scene, script: Script, result: number) {
+  const run = promisify(execFile);
+  const options = { cwd: dir, env: { ...process.env, HOME: dir }, timeout: 60_000 };
+  const classPath = [".", "game.jar", "lr.jar"].join(delimiter);
+  // 原版通过 String.class 读资源。和 jvm-oracle 一样只把 res 放进 java.base，
+  // 游戏类直接从已核验的原包加载，时钟和字节码均不修改。
+  await mkdir(join(dir, "resources"));
+  await run("jar", ["xf", "../game.jar", "res"], { ...options, cwd: join(dir, "resources") });
+  await run("javac", ["-encoding", "UTF-8", "-cp", classPath, "-d", ".", join(import.meta.dirname, "Game2Replay.java")], options);
+  const events = script.keys.map(key => key.join(" "));
+  await writeFile(join(dir, "input.txt"), [script.seed, script.save.join(" "), ...events].join("\n"));
+  await run("java", [
+    ...javaOptions(dir), "--patch-module", "java.base=resources", "--add-opens", "java.base/res=ALL-UNNAMED",
+    "-cp", classPath, "tjge.Game2Replay", scene.frames.join(","), String(result),
+  ], options);
+  const bytes = await readFile(join(dir, "frames.rgb"));
+  const size = scene.width * scene.height * 3;
+  if (bytes.length !== scene.frames.length * size) throw new Error(`${scene.title} 回放输出长度异常 ${bytes.length}`);
+  return scene.frames.map((_, i) => bytes.subarray(i * size, (i + 1) * size));
+}
+
 async function sample(dir: string, scene: Scene) {
   // 原生分辨率、Standard 键位、关闭声音和加速。v1.52 对编码名称做字面比较。
   const args = [scene.width, scene.height, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 200, 0];
   const child = spawn("java", [
-    "-Djava.awt.headless=true", "-Dfile.encoding=ISO_8859_1", "-Duser.home=" + dir, "-Djava.io.tmpdir=" + dir,
-    "-jar", "lr.jar", ...args.map(String),
+    ...javaOptions(dir), "-jar", "lr.jar", ...args.map(String),
   ], { cwd: dir, env: { ...process.env, HOME: dir }, stdio: ["pipe", "pipe", "inherit"] });
   let failure: Error | undefined;
   const stop = () => { child.kill("SIGKILL"); };

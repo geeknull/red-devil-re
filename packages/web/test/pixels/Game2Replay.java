@@ -1,0 +1,84 @@
+// 放在游戏同一包，直接访问原版画布和定时线程。只在临时目录编译。
+package tjge;
+
+import java.io.BufferedOutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Scanner;
+import javax.microedition.rms.RecordStore;
+import org.recompile.mobile.Mobile;
+import org.recompile.mobile.MobilePlatform;
+
+/** 在 FreeJ2ME-Plus 1.52 的 LCDUI 上逐帧运行原包，避免实时按键错过逻辑帧。 */
+public final class Game2Replay {
+    private static final int WIDTH = 176, HEIGHT = 204;
+
+    public static void main(String[] args) {
+        try {
+            run(args);
+        } catch (Throwable error) {
+            error.printStackTrace();
+            System.exit(1);
+        }
+        System.exit(0); // 模拟器有自己的非守护线程
+    }
+
+    private static void run(String[] args) throws Exception {
+        int[] frames = Arrays.stream(args[0].split(",")).mapToInt(Integer::parseInt).toArray();
+        int expectedState = Integer.parseInt(args[1]);
+        MobilePlatform.isLibretro = true;
+        Mobile.setPlatform(new MobilePlatform(WIDTH, HEIGHT), () -> {});
+        Mobile.sound = false;
+        if (!Mobile.getPlatform().load(Path.of("game.jar").toUri().toString())) {
+            throw new IllegalStateException("FreeJ2ME 未加载二代 JAR");
+        }
+        Mobile.sound = false;
+
+        try (Scanner input = new Scanner(Path.of("input.txt"));
+             var out = new BufferedOutputStream(Files.newOutputStream(Path.of("frames.rgb")))) {
+            long seed = input.nextLong();
+            byte[] save = new byte[5];
+            for (int i = 0; i < save.length; i++) save[i] = (byte) input.nextInt();
+            var store = RecordStore.openRecordStore("REDDEVIL2", true);
+            store.addRecord(save, 0, save.length);
+            store.closeRecordStore();
+
+            var screen = new GameMIDlet().a;
+            // 不调用异步 setCurrent。停止构造器启动的 80ms 循环，再独占画布。
+            Thread timer = screen.w;
+            screen.w = null;
+            timer.interrupt();
+            timer.join(2000);
+            if (timer.isAlive()) throw new IllegalStateException("游戏定时线程未退出");
+            GameMIDlet.c.setSeed(seed);
+
+            byte[] rgb = new byte[WIDTH * HEIGHT * 3];
+            int next = input.hasNext() ? input.nextInt() : -1;
+            int index = 0;
+            for (int f = 0; f <= frames[frames.length - 1]; f++) {
+                while (next == f) {
+                    int code = input.nextInt();
+                    if (input.nextInt() == 1) screen.keyPressed(code);
+                    else screen.keyReleased(code);
+                    next = input.hasNext() ? input.nextInt() : -1;
+                }
+                // 与模拟器 Canvas.repaintRequest 相同，先重置整屏绘图状态，再调用原版 paint。
+                screen.graphics.reset(0, 0, WIDTH, HEIGHT);
+                screen.paint(screen.graphics);
+                if (screen.i != f + 1) throw new IllegalStateException("原版帧号错位 F" + f);
+                if (frames[index] != f) continue;
+                index++;
+                int i = 0;
+                for (int pixel : screen.platformImage.getDataBuffer()) {
+                    rgb[i++] = (byte) (pixel >> 16);
+                    rgb[i++] = (byte) (pixel >> 8);
+                    rgb[i++] = (byte) pixel;
+                }
+                if (i != rgb.length) throw new IllegalStateException("原版画布尺寸异常");
+                out.write(rgb);
+            }
+            if (screen.b != expectedState) throw new IllegalStateException("原版结算状态异常 " + screen.b);
+        }
+    }
+}

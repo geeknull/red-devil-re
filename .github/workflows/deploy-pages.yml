@@ -33,6 +33,12 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: 核对浏览器整屏像素与原版参考摘要
+        run: |
+          node --test packages/web/test/pixels/oracle.test.ts
+          pnpm --filter @red-devil/web exec playwright-core install chromium --only-shell
+          pnpm test:pixels --web-only
+
       # 项目站点位于 /<repo>/ 子路径，故 base = /red-devil-re/；
       # 运行时资源 fetch 经 import.meta.env.BASE_URL 自动带上该前缀。
       - name: Build (web)

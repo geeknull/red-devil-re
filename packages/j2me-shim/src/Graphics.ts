@@ -207,11 +207,14 @@ export class Graphics {
 
     const ctx = this.ctx;
     ctx.save();
-    ctx.translate(tlx + this.tx, tly + this.ty);
-    // 将变换矩阵设置到“目标区域局部坐标”，再以 (-sx,-sy) 贴源
-    this.applyTransform(ctx, transform, dw, dh);
-    ctx.drawImage(src.source(), sx, sy, w, h, 0, 0, w, h);
-    ctx.restore();
+    try {
+      ctx.translate(tlx + this.tx, tly + this.ty);
+      // 将变换矩阵设置到“目标区域局部坐标”，再以 (-sx,-sy) 贴源
+      this.applyTransform(ctx, transform, dw, dh);
+      ctx.drawImage(src.source(), sx, sy, w, h, 0, 0, w, h);
+    } finally {
+      ctx.restore();
+    }
   }
 
   /** 把 Sprite 变换施加到上下文（局部坐标已平移到目标左上角）。 */

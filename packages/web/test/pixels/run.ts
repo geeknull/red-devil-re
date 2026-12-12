@@ -5,6 +5,7 @@ import { chromium } from "playwright-core";
 import { build } from "vite";
 import { scenes, type Scene } from "./cases.ts";
 import { capture } from "./emulator.ts";
+import { loadScript, type Script } from "./fixture.ts";
 import { verifyFrames } from "./compare.ts";
 import type * as Replay from "./browser.ts";
 
@@ -27,9 +28,10 @@ async function renderWeb() {
   if (!("output" in built)) throw new Error("像素测试需要单次构建");
   const bundle = built.output[0];
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-  const images = new Map<Scene, Buffer[]>();
+  const images = new Map<Scene, { web: Buffer[]; script?: Script }>();
   try {
     for (const scene of selected) {
+      const script = await loadScript(scene);
       const dir = join(root, "public", scene.game === 1 ? "res" : "res2");
       const resources: Record<string, string> = {};
       for (const name of await readdir(dir)) {
@@ -40,11 +42,18 @@ async function renderWeb() {
       await page.route("**/*", route => route.fulfill({ contentType: "text/html", body: "<html></html>" }));
       await page.goto("http://127.0.0.1/");
       await page.addScriptTag({ content: bundle.code });
-      const result = await page.evaluate(({ scene, resources }) => {
-        const { PixelReplay } = window as unknown as { PixelReplay: typeof Replay };
-        return PixelReplay.replay(scene, resources);
-      }, { scene, resources });
-      images.set(scene, result.map(data => Buffer.from(data, "base64")));
+      const web: Buffer[] = [];
+      await page.exposeFunction("sendFrames", (batch: string[]) => {
+        for (const data of batch) web.push(Buffer.from(data, "base64"));
+      });
+      await page.evaluate(({ scene, resources, script }) => {
+        const { PixelReplay, sendFrames } = window as unknown as {
+          PixelReplay: typeof Replay;
+          sendFrames: (batch: string[]) => Promise<void>;
+        };
+        return PixelReplay.replay(scene, resources, script, sendFrames);
+      }, { scene, resources, script });
+      images.set(scene, { web, script });
       await page.close();
     }
     return images;
@@ -55,10 +64,10 @@ async function renderWeb() {
 
 console.log(live ? "逐像素对照 FreeJ2ME-Plus v1.52 与 Chromium" : "仅核对 Chromium 与已记录的 RGB 摘要，本次未运行模拟器");
 const rendered = await renderWeb();
-for (const scene of selected) {
+for (const [scene, { web, script }] of rendered) {
   console.log(`检查${scene.title}（${scene.width}×${scene.height}）…`);
-  const reference = live ? await capture(scene) : undefined;
-  verifyFrames(scene, rendered.get(scene)!, reference);
+  const reference = live ? await capture(scene, script) : undefined;
+  verifyFrames(scene, web, reference);
   const count = scene.frames.length;
   console.log(`通过，${count} 帧，${count * scene.width * scene.height} 像素，${live ? "差异 0" : "摘要一致"}`);
 }

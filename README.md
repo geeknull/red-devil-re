@@ -38,7 +38,7 @@ pnpm --filter @red-devil/web dev   # 打开 http://localhost:2005
 
 ## 画面验证
 
-`pnpm test:pixels` 用 FreeJ2ME-Plus 运行原始 JAR，与 Chromium 中的移植版逐像素比较一代任务六开场和二代启动画面。只核对已记录的像素摘要可用 `pnpm test:pixels --web-only`。[环境准备和覆盖范围](docs/04-验证方法-位级一致.md)。
+`pnpm test:pixels` 用 FreeJ2ME-Plus 运行原始 JAR，与 Chromium 中的移植版逐像素比较。覆盖一代任务六开场、二代启动画面、二代任务一和任务三的实战与结算展开动画。Pages 发布前自动运行 `pnpm test:pixels --web-only`，核对已记录的原版像素摘要。[环境准备和覆盖范围](docs/04-验证方法-位级一致.md)。
 
 ## 文档
 

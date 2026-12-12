@@ -94,7 +94,14 @@ export abstract class Canvas {
   repaint(): void {
     if (!this.bufferCtx || !this.screenCtx) return;
     const g = new Graphics(this.bufferCtx, this._width, this._height);
-    this.paint(g);
+    // Graphics.applyClip 用 restore/save 替换本帧的裁剪区。帧末释放这一层，
+    // 让下一帧从整屏开始，同时保留缓冲区像素供局部重绘使用。
+    this.bufferCtx.save();
+    try {
+      this.paint(g);
+    } finally {
+      this.bufferCtx.restore();
+    }
     this.screenCtx.imageSmoothingEnabled = false;
     this.screenCtx.drawImage(this.buffer, 0, 0, this._width * this.scale, this._height * this.scale);
   }

@@ -45,7 +45,7 @@ run_gate() {
 run_gate "test:shim（shim 原语 vs 硬编码 JDK/规范值）" \
   node --experimental-strip-types packages/j2me-shim/test/run-all.ts
 
-run_gate "像素测试单元检查（画线、采样协议和差异报告）" \
+run_gate "像素测试单元检查（回放、裁剪、画线、采样协议和差异报告）" \
   node --test packages/web/test/pixels/oracle.test.ts
 
 run_gate "test:behavior（port 新 vs port 旧 golden —— 只证没变，不证对）" \
