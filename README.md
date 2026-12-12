@@ -36,6 +36,10 @@ pnpm --filter @red-devil/web dev   # 打开 http://localhost:2005
 
 `?game=1` 红魔特种兵 · `?game=2` 深海战舰，按键说明在页面右侧。
 
+## 画面验证
+
+`pnpm test:pixels` 用 FreeJ2ME-Plus 运行原始 JAR，与 Chromium 中的移植版逐像素比较一代任务六开场和二代启动画面。只核对已记录的像素摘要可用 `pnpm test:pixels --web-only`。[环境准备和覆盖范围](docs/04-验证方法-位级一致.md)。
+
 ## 文档
 
 设计、逆向、验证、移植规约、实现细节等完整文档都在 [`docs/`](docs/)。

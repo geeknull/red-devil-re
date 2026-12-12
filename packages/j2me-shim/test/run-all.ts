@@ -12,6 +12,7 @@ const suites: Array<{ name: string; needsTransform?: boolean }> = [
   { name: "resource" },
   { name: "midi" },
   { name: "ott" },
+  { name: "draw-region" },
   { name: "nokia-manip", needsTransform: true },
 ];
 

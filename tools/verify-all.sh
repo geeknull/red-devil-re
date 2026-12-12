@@ -45,6 +45,9 @@ run_gate() {
 run_gate "test:shim（shim 原语 vs 硬编码 JDK/规范值）" \
   node --experimental-strip-types packages/j2me-shim/test/run-all.ts
 
+run_gate "像素测试单元检查（画线、采样协议和差异报告）" \
+  node --test packages/web/test/pixels/oracle.test.ts
+
 run_gate "test:behavior（port 新 vs port 旧 golden —— 只证没变，不证对）" \
   node --experimental-transform-types packages/behavior-net/run.ts
 
@@ -95,6 +98,7 @@ if [ ${#FAILED[@]} -ne 0 ]; then
   exit 1
 fi
 echo "✅ 全部 ${#PASSED[@]} 项通过"
+echo "   以上项目未运行模拟器。用 pnpm test:pixels 逐像素对照 FreeJ2ME 和 Chromium。"
 echo ""
 echo "   诚实标注：绿 ≠ 「移植处处正确」，只 ≠ 「**这些被走到的路径**上与原版位级相同」。"
 echo "   覆盖之外的路径未被验证；oracle 已知盲区（字体度量／音色／音频触发时序）仍不可判。"

@@ -151,11 +151,15 @@ export class Graphics {
 
   drawLine(x1: number, y1: number, x2: number, y2: number): void {
     recordOp(`drawLine ${x1},${y1},${x2},${y2}`);
+    // MIDP 横竖线包含两端。路径连接像素中心，方形端点向外补齐各半个像素。
+    const cap = this.ctx.lineCap;
+    if (x1 === x2 || y1 === y2) this.ctx.lineCap = "square";
     this.ctx.strokeStyle = this.css();
     this.ctx.beginPath();
     this.ctx.moveTo(x1 + this.tx + 0.5, y1 + this.ty + 0.5);
     this.ctx.lineTo(x2 + this.tx + 0.5, y2 + this.ty + 0.5);
     this.ctx.stroke();
+    this.ctx.lineCap = cap;
   }
 
   // ---- 图像 ----
@@ -235,14 +239,15 @@ export class Graphics {
         ctx.translate(0, dh);
         ctx.rotate(-Math.PI / 2);
         break;
+      // MIDP 先左右镜像再顺时针旋转。Canvas 右乘矩阵，作用于像素时顺序相反。
       case TRANS_MIRROR_ROT90:
+        ctx.translate(dw, dh);
         ctx.rotate(Math.PI / 2);
-        ctx.scale(1, -1);
+        ctx.scale(-1, 1);
         break;
       case TRANS_MIRROR_ROT270:
-        ctx.translate(dw, dh);
         ctx.rotate(-Math.PI / 2);
-        ctx.scale(1, -1);
+        ctx.scale(-1, 1);
         break;
     }
   }

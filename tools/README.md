@@ -22,7 +22,7 @@
 |---|---|---|---|
 | `tools/decompilers/cfr.jar` | **CFR 0.152**（本项目**权威反编译基准**，产物见 `reverse/*/2-decompiled-cfr/`） | MIT | <https://github.com/leibnitz27/cfr/releases/tag/0.152> |
 | `tools/decompilers/procyon.jar` | **Procyon**（当时的次选对照，**最终未采用**；本地该文件实为下载失败留下的 404 占位桩，非有效 jar，无需修复） | Apache-2.0 | <https://github.com/mstrobel/procyon/releases> |
-| `tools/emulator/` | **FreeJ2ME-Plus v1.52**（J2ME 模拟器，用于加载原 JAR 做对照；自动逐像素 diff 尚未落地，详见 [`../docs/04-验证方法-位级一致.md`](../docs/04-验证方法-位级一致.md)） | **GPLv3** | <https://github.com/TASEmulators/freej2me-plus> |
+| `tools/emulator/freej2me-v1.52/freej2me-lr.jar` | **FreeJ2ME-Plus v1.52** 的 libretro 版，供 [逐像素测试](../docs/04-验证方法-位级一致.md) 使用。可用 `FREEJ2ME_LR_JAR` 指定其他存放位置。 | **GPLv3** | [v1.52 发布页](https://github.com/TASEmulators/freej2me-plus/releases/tag/1.52) |
 
 > CFR 复现：`2-decompiled-cfr/` 为 CFR 0.152 **默认参数直出**、未经人工改动。详见 [`../reverse/反编译技术选型.md`](../reverse/反编译技术选型.md)。
 

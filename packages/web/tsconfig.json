@@ -8,5 +8,5 @@
       "@red-devil/game2": ["../game2/src/index.ts"]
     }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts", "test"]
 }
