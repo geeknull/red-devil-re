@@ -59,6 +59,14 @@ async function start(page: Page, game: 1 | 2) {
   const paused = first ? 13 : 4;
   let frame = 0;
 
+  async function checkScreen(label: string) {
+    try {
+      await page.evaluate(() => window.checkClassicScreen());
+    } catch (cause) {
+      throw new Error(`游戏${game} F${frame} ${label} 上屏检查失败`, { cause });
+    }
+  }
+
   async function check(label: string, expected: Partial<Snapshot>, events: string[] = []) {
     const actual = await page.evaluate(() => window.controls());
     const where = `游戏${game} F${frame} ${label}`;
@@ -101,15 +109,16 @@ async function start(page: Page, game: 1 | 2) {
     await advance(100, "刷新后主菜单", { state: 4, menu: first ? 0 : 1, record });
   }
 
-  return { page, game, first, interval, primary, paused, check, advance, checkBoundary, key, tap, reload, get frame() { return frame; } };
+  return { page, game, first, interval, primary, paused, check, checkScreen, advance, checkBoundary, key, tap, reload, get frame() { return frame; } };
 }
 
 type Driver = Awaited<ReturnType<typeof start>>;
 
 async function testKeyboard(driver: Driver) {
-  const { page, game, first, interval, primary, paused, check, advance, checkBoundary, key, tap } = driver;
+  const { page, game, first, interval, primary, paused, check, checkScreen, advance, checkBoundary, key, tap } = driver;
   // 按键帧从 1 起算，按住一帧后再松开，保留二代在 paint 内消费输入的时序。
   await advance(100, "主菜单", { state: 4, menu: first ? 0 : 1 });
+  await checkScreen("主菜单");
   await tap("Enter", primary, first ? 2 : 20);
   if (!first) {
     await advance(29, "开场过场", { state: 20 });
@@ -121,6 +130,7 @@ async function testKeyboard(driver: Driver) {
   const ammo = first ? 10 : 9;
   const playing = { state: 10, level: 0, y: first ? 112 : 608 };
   await advance(first ? 109 : 10, "第一关可操作", { ...playing, x, ammo });
+  await checkScreen("第一关");
   const screen = () => page.evaluate(() => document.querySelector<HTMLCanvasElement>("#screen")!.toDataURL());
   const startImage = await screen();
 
@@ -134,13 +144,16 @@ async function testKeyboard(driver: Driver) {
   const stopped = { ...playing, x: x + 48, input: 0 };
   await advance(1, "松键后最后一步", stopped);
   await advance(4, "松键后保持静止", stopped);
+  await checkScreen("移动后");
   assert.ok((await screen()) !== startImage, `游戏${game} F${driver.frame} 移动后可见画布没有更新`);
 
   await tap("KeyP", first ? -6 : 21, paused);
   await advance(5, "保持暂停", { ...stopped, state: paused, menu: 0 });
+  await checkScreen("暂停");
   if (first) await tap("Escape", -7, 10);
   else await tap("Space", 53, 10);
   await advance(3, "原地恢复", stopped);
+  await checkScreen("恢复");
   await key("KeyA", first ? 2 : 52, "Pressed", { input: 1 });
   await advance(4, "恢复后向左", { ...playing, x: x + 32 });
   await key("KeyA", first ? 2 : 52, "Released", { input: 0 });
@@ -216,6 +229,7 @@ async function testReload(driver: Driver) {
   await down();
   await tap("Enter", primary, 2);
   await advance(first ? 109 : 4, "刷新后继续", { state: 10, ...spawn, record: first ? saved : "1,2,1,1,14" });
+  await driver.checkScreen("刷新后继续");
   assert.equal(await readStorage(), saved, `游戏${game} 继续时不应提前写盘`);
   console.log(`游戏${game} 读档通过，预置 [${seed}] → 游戏退出保存 [${saved}] → 刷新继续第${spawn.level + 1}关`);
 }
@@ -227,6 +241,7 @@ try {
     const driver = await start(page, game);
     await testKeyboard(driver);
     await testReload(driver);
+    console.log(`游戏${game} 经典画面通过，菜单、开局、移动、暂停、恢复、读档 6 帧逐像素核对 3 倍放大`);
     await page.close();
   }
 } finally {

@@ -4,16 +4,42 @@ import { GameCanvas } from "../../../game2/src/GameCanvas.ts";
 import { GameMIDlet as Game2MIDlet } from "../../../game2/src/GameMIDlet.ts";
 import { PlayerActor as Game2Player } from "../../../game2/src/PlayerActor.ts";
 
+// 原生整屏对照只跑 1 倍。这里检查正式网页的最后一次上屏，连同四边和透明度逐像素比较。
+function checkClassicScreen(source: unknown, screen: HTMLCanvasElement, height: number) {
+  const width = 176;
+  if (!(source instanceof HTMLCanvasElement) || source.width !== width || source.height !== height) {
+    throw new Error(`期望收到 ${width}×${height} 原生画面`);
+  }
+  if (screen.width !== width * 3 || screen.height !== height * 3) {
+    throw new Error(`经典画布应为 ${width * 3}×${height * 3}，实际 ${screen.width}×${screen.height}`);
+  }
+  const pixels = (c: HTMLCanvasElement) =>
+    new Uint32Array(c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data.buffer);
+  const original = pixels(source);
+  const visible = pixels(screen);
+  for (let y = 0; y < screen.height; y++) {
+    for (let x = 0; x < screen.width; x++) {
+      const sx = Math.floor(x / 3), sy = Math.floor(y / 3);
+      if (visible[y * screen.width + x] !== original[sy * width + sx]) {
+        throw new Error(`原生像素 (${sx},${sy}) 放大后在 (${x},${y}) 颜色或透明度有差异`);
+      }
+    }
+  }
+}
+
 function observe() {
   const game = [GameScreen.instance, GameCanvas.instance].find(Boolean)!;
   const canvas = document.querySelector<HTMLCanvasElement>("#screen")!;
   const ctx = canvas.getContext("2d")!;
   let frames = 0;
+  let source: unknown;
   const draw = ctx.drawImage;
   ctx.drawImage = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
     Reflect.apply(draw, this, args);
+    source = args[0];
     frames++;
   };
+  window.checkClassicScreen = () => checkClassicScreen(source, canvas, game instanceof GameScreen ? 208 : 204);
   const events: string[] = [];
   for (const method of ["keyPressed", "keyRepeated", "keyReleased"] as const) {
     const original = game[method].bind(game);
@@ -38,6 +64,7 @@ declare global {
   interface Window {
     observeControls: typeof observe;
     controls: ReturnType<typeof observe>;
+    checkClassicScreen: () => void;
   }
 }
 window.observeControls = observe;

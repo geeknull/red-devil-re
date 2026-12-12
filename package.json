@@ -2,7 +2,7 @@
   "name": "red-devil-re",
   "version": "0.0.0",
   "private": true,
-  "description": "红魔特种兵 1 & 2 — J2ME 游戏 100% 原汁原味复刻 (TS + Canvas)",
+  "description": "红魔特种兵 1 & 2 — J2ME 经典版复刻，支持原始 JAR 与网页回放对照 (TS + Canvas)",
   "type": "module",
   "scripts": {
     "verify:rng": "node --experimental-strip-types packages/j2me-shim/test/random.verify.ts",

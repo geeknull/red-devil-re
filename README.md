@@ -36,10 +36,12 @@ pnpm --filter @red-devil/web dev   # 打开 http://localhost:2005
 
 `?game=1` 红魔特种兵 · `?game=2` 深海战舰，按键说明在页面右侧。
 
+当前网页提供**经典版**。一代按 176×208、二代按 176×204 绘制，再将每个像素原色放大为 3×3。游戏保持原视野和节奏，测试回放的快进只在验证时使用。
+
 ## 还原度怎么验
 
 - `pnpm verify` 核对原始 JAR、19 个资源文件、逻辑回归和原版字节码发出的绘制指令。
-- `pnpm test:controls` 用浏览器键盘操作正式网页，检查移动时序、长按、松键、暂停恢复和刷新读档。
+- `pnpm test:controls` 用浏览器键盘操作正式网页，检查移动时序、长按、松键、暂停恢复、刷新读档和经典版 3 倍画面。
 - `pnpm test:campaign` 从空存档开始，用同一份按键分别驱动每代原始 JAR 和 Chromium，检查连续通关、存档、片尾和返回菜单。
 - `pnpm test:pixels` 用 FreeJ2ME-Plus 运行原始 JAR，逐帧核对 Chromium 的游戏状态、存档和整屏像素。Pages 发布前运行前两项和 `pnpm test:pixels --web-only`，比对已记录的原版摘要。
 
