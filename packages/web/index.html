@@ -30,6 +30,10 @@
       #err { color: #f66; white-space: pre-wrap; max-width: 90vw; }
       .hint { font-size: 12px; color: #888; }
       .hint a { color: #6cf; text-decoration: none; }
+      .toolbar { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px 14px; }
+      #sound-toggle { padding: 5px 9px; font-size: 12px; }
+      #sound-toggle[aria-pressed="true"] { background: #272119; border-color: #655537; color: #ffda87; }
+      #sound-toggle:disabled { cursor: default; }
       /* 屏外按键说明面板 */
       #controls {
         min-width: 230px; max-width: 300px; background: #181818; border: 1px solid #333;
@@ -85,9 +89,13 @@
     <div id="app">
       <header class="masthead">
         <h3>红魔特种兵 复刻版</h3>
-        <nav class="hint" aria-label="切换游戏">
-          <a href="?game=1">一代 · 红魔特种兵</a> · <a href="?game=2">二代 · 深海战舰</a>
-        </nav>
+        <div class="toolbar">
+          <nav class="hint" aria-label="切换游戏">
+            <a href="?game=1">一代 · 红魔特种兵</a> · <a href="?game=2">二代 · 深海战舰</a>
+          </nav>
+          <button id="sound-toggle" type="button" aria-label="网页声音" aria-pressed="false" disabled
+            title="刷新后默认静音。开启后遵循游戏内的声音设置。">网页声音 · 关</button>
+        </div>
       </header>
       <div class="stage">
         <!-- 首帧即给出尺寸（游戏1：176×208 × 3 倍），避免默认 300×150 到真实尺寸的跳变；boot() 再按 ?game 设回各自权威尺寸。 -->
@@ -102,7 +110,7 @@
             <!-- 由 main.ts 按当前游戏动态填充 -->
           </div>
           <div class="note">
-            点击画面后按键生效（首次按键会开启声音）。<br />
+            网页默认静音，点击顶部「网页声音」可开启。<br />
             数字键 0-9 对应原手机键位。
           </div>
           <div id="hd-options" hidden>

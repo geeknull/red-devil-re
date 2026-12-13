@@ -1,15 +1,17 @@
 import type { ActorBase } from "../../../game1/src/ActorBase.ts";
-import { ActorType } from "../../../game1/src/constants.ts";
+import { ActorType, MIRROR_FLAG } from "../../../game1/src/constants.ts";
 
 /** 第五关行驶的车和乘员是两个角色。四、七关虽然共用图集，但有单独的动作。 */
-export function drawVehicle(ctx: CanvasRenderingContext2D, actor: ActorBase, x: number, y: number, image: HTMLImageElement) {
-  if (actor.typeId !== ActorType.AtvVehicleBoss || actor.frameIndex !== 0 || actor.orientation || actor.drawParam) return false;
+type VehicleFrame = Pick<ActorBase, "typeId" | "spriteDef" | "frameIndex" | "currentFrame" | "orientation" | "drawParam">;
+export function drawVehicle(ctx: CanvasRenderingContext2D, actor: VehicleFrame, x: number, y: number, image: HTMLImageElement) {
+  if (actor.typeId !== ActorType.AtvVehicleBoss || (actor.frameIndex & ~MIRROR_FLAG) || actor.orientation || actor.drawParam) return false;
   const pose = actor.spriteDef["sequencePoseIndices"][0]?.[actor.currentFrame];
   if (!(pose >= 0 && pose <= 2)) return false;
   // 三帧的轮胎底边不动，中间帧车体降低一个原生像素。
   const h = pose === 1 ? 42 : 43;
   ctx.save();
   ctx.translate(x, y);
+  if (actor.frameIndex & MIRROR_FLAG) ctx.scale(-1, 1);
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(image, 218, 98, 1249, 760, -37, -h, 71, h);
   for (const hub of [484, 1194]) {

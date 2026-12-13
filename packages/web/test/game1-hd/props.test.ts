@@ -101,10 +101,11 @@ for (let frame = 0; frame < car.frameCount; frame++) {
   car.currentFrame = frame;
   const pose = car.spriteDef["sequencePoseIndices"][0][frame];
   const height = pose === 1 ? 42 : 43;
-  const images: number[][] = [], points: number[][] = [];
+  const images: number[][] = [], points: number[][] = [], scales: number[][] = [];
   const ctx = {
     save: noop, restore: noop, clip: noop, rotate: noop, beginPath: noop, arc: noop, fillRect: noop,
     translate(x: number, y: number) { points.push([x, y]); },
+    scale(x: number, y: number) { scales.push([x, y]); },
     drawImage(_: unknown, ...args: number[]) { images.push(args.slice(-4)); },
   } as unknown as CanvasRenderingContext2D;
   assert.ok(drawVehicle(ctx, car, 55, 160, sheet));
@@ -112,7 +113,13 @@ for (let frame = 0; frame < car.frameCount; frame++) {
   assert.deepEqual(images[0], [-37, -height, 71, height]);
   assert.deepEqual(points[0], [55, 160]);
   assert.deepEqual(points.at(-1), [-34, 10 - height]);
+  assert.deepEqual(scales, []);
   car.setFrame(MIRROR_FLAG);
+  car.currentFrame = frame;
+  assert.ok(drawVehicle(ctx, car, 128, 190, sheet));
+  assert.deepEqual(scales, [[-1, 1]], "主菜单的车向左行驶");
+  assert.deepEqual(images[3], images[0]);
+  car.frameIndex = 1;
   assert.equal(drawVehicle(ctx, car, 55, 160, sheet), false, "保留首领特殊动作");
   car.setFrame(0);
 }

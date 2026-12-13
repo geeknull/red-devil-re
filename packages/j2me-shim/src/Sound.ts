@@ -6,22 +6,14 @@
  * 游戏2 sound.bin：标准 MIDI（由 MidiSynth 处理，另见 GameMIDlet）。
  */
 import { MidiSynth } from "./Midi.ts";
+import { audioOutput, getAudioContext } from "./AudioOutput.ts";
+export { getAudioContext, setAudioContext } from "./AudioOutput.ts";
 
 export const SOUND_FORMAT_TONE = 1;
 export const SOUND_FORMAT_WAV = 5;
 
 const SND_PLAYING = 0; // 与原版 getState 约定一致（0=播放中）
 const SND_STOPPED = 1;
-
-// 模块级共享 AudioContext：运行壳在用户手势后注入（绕过浏览器自动播放限制）。
-// 这样移植代码里的 `new Sound(bytes, gain)` 无需显式传 ctx 即可发声。
-let defaultCtx: AudioContext | undefined;
-export function setAudioContext(ctx: AudioContext): void {
-  defaultCtx = ctx;
-}
-export function getAudioContext(): AudioContext | undefined {
-  return defaultCtx;
-}
 
 export class Sound {
   private buffer: AudioBuffer | null = null;
@@ -36,7 +28,7 @@ export class Sound {
 
   constructor(data: Uint8Array, type: number, ctx?: AudioContext) {
     this.type = type;
-    this.ctx = ctx ?? defaultCtx;
+    this.ctx = ctx ?? getAudioContext();
     this.bytes = data;
     // RIFF....WAVE
     this.isWav =
@@ -92,7 +84,7 @@ export class Sound {
     src.buffer = this.buffer;
     src.loop = loop === 0 || loop > 1;
     this.gainNode = this.ctx.createGain();
-    src.connect(this.gainNode).connect(this.ctx.destination);
+    src.connect(this.gainNode).connect(audioOutput(this.ctx));
     src.onended = () => (this.state = SND_STOPPED);
     src.start();
     this.source = src;

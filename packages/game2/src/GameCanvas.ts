@@ -48,7 +48,11 @@ import { UiState, LevelSubState, ActorType, InputAction, px } from "./constants.
 
 /** 第二屏只观察本帧绘制。未替换的精灵交给原有 drawRegion 同步绘制。 */
 export interface WorldView {
-  terrain(game: GameCanvas, map: TileMap, source: HTMLCanvasElement): CanvasRenderingContext2D | undefined;
+  story: Graphics["storyLayer"];
+  illustration(def: SpriteDef, x: number, y: number, action: number, frame: number): boolean | undefined;
+  backdrop(source: HTMLCanvasElement): void;
+  dialogue(): Graphics["storyLayer"];
+  terrain(game: GameCanvas, map: TileMap, source: HTMLCanvasElement): Graphics["regionLayer"];
   actor(actor: ActorBase, x: number, y: number): boolean | undefined;
   present(game: GameCanvas, source: HTMLCanvasElement): void;
 }
@@ -192,6 +196,7 @@ export class GameCanvas extends Canvas {
    */
   paint(graphics: Graphics): void {
     ++this.globalFrame;
+    if (this.uiState !== UiState.InGame) graphics.storyLayer = this.worldView?.story;
     this.painting = true;
     graphics.setFont(Font.getFont(0, 0, 8)); // SYSTEM/PLAIN/SMALL
     GameMIDlet.tickSoundTimeout();
@@ -447,7 +452,10 @@ export class GameCanvas extends Canvas {
 
   // paint case 22 (UiState.MissionBrief)：渲染场景 + 展开边框动画；进度满则绘任务简报文本与关卡星标。
   private paintMissionBrief(graphics: Graphics): void {
+    graphics.storyLayer = undefined;
     this.scene.render(graphics);
+    this.worldView?.backdrop(graphics.ctx.canvas);
+    graphics.storyLayer = this.worldView?.story;
     graphics.setClip(0, 0, 176, 204);
     GameCanvas.drawExpandingFrame(graphics, 175, 0, 0, 171, 10, this.transitionProgress, 47872, 0, true);
     this.scene.renderHud(graphics);
@@ -493,6 +501,17 @@ export class GameCanvas extends Canvas {
     this.scene.render(graphics);
   }
 
+  private illustration(graphics: Graphics, x: number, y: number, action: number, frame: number) {
+    const def = LevelScene.actorDefs[0]!;
+    const story = graphics.storyLayer;
+    if (story && this.worldView?.illustration(def, x, y, action, frame)) graphics.storyLayer = undefined;
+    try {
+      def.drawFrame(graphics, x, y, action, frame, 0, 0);
+    } finally {
+      graphics.storyLayer = story;
+    }
+  }
+
   // paint case 18 (UiState.LevelFailed)：任务失败结算页，展开边框后绘统计（分/秒/储备）+ 重试/菜单双选项。
   private paintLevelFailed(graphics: Graphics): void {
     GameCanvas.drawExpandingFrame(graphics, 175, 0, 0, 203, 10, this.transitionProgress, 47872, 0, true);
@@ -520,7 +539,7 @@ export class GameCanvas extends Canvas {
     }
     const timeStr = minStr + ":" + secStr;
     graphics.drawString(timeStr, 140, 116, 24);
-    LevelScene.actorDefs[0]!.drawFrame(graphics, 48, 170, 4, 0, 0, 0);
+    this.illustration(graphics, 48, 170, 4, 0);
     graphics.setClip(0, 0, 176, 204);
     if (this.inputAction === InputAction.Up) {
       this.startUnderline(64);
@@ -592,7 +611,7 @@ export class GameCanvas extends Canvas {
     const timeStr = minStr + ":" + secStr;
     graphics.drawString(timeStr, 140, 108, 24);
     LevelScene.hudFont.drawCell(graphics, 158, 189, 40, 0, 0);
-    LevelScene.actorDefs[0]!.drawFrame(graphics, 88, 170, this.resultAnimFrame, this.resultAnimCounter, 0, 0);
+    this.illustration(graphics, 88, 170, this.resultAnimFrame, this.resultAnimCounter);
     if (this.resultAnimFrame === 34) {
       if (this.resultAnimCounter++ !== 4) return;
       if (this.levelIndex === 6) {

@@ -1,7 +1,6 @@
 import type { WorldView } from "../../../game1/src/GameScreen.ts";
-import { GameState } from "../../../game1/src/constants.ts";
 import { drawActor } from "./actors.ts";
-import { drawTerrain } from "./terrain.ts";
+import { originalView } from "../hd/original.ts";
 import { drawHud } from "./hud.ts";
 import { drawProp } from "./props.ts";
 import { drawVehicle } from "./vehicle.ts";
@@ -9,27 +8,29 @@ import { context, load, loadCast, protect, type OnFailure } from "../hd/view.ts"
 
 /** 一代 176×208 的逻辑坐标保持不变，只有第二块画布使用四倍采样。 */
 export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure): Promise<WorldView> {
-  const [valley, cave, rock, steel, people, jeep] = await Promise.all([
-    load("game1-hd/valley.webp"), load("game1-hd/cave.webp"), load("game1-hd/rock.webp"), load("game1-hd/steel.webp"),
-    loadCast(), load("game1-hd/jeep.webp"),
-  ]);
-  const art = { valley, cave, rock, steel, ...people };
+  const [art, jeep] = await Promise.all([loadCast(), load("game1-hd/jeep.webp")]);
   const ctx = context(canvas);
+  const original = originalView(ctx, onFailure);
   let level: number | undefined;
   const renderer: WorldView = {
+    story: original.layer,
+    illustration(typeId, spriteDef, x, y, frameIndex, currentFrame) {
+      const pose = { typeId, spriteDef, frameIndex, currentFrame, orientation: 0, drawParam: 0 };
+      return drawActor(ctx, pose, x, y, art) || drawVehicle(ctx, pose, x, y, jeep);
+    },
     terrain(screen, source) {
       level = screen.levelIndex;
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, 176, 176);
       ctx.clip();
-      drawTerrain(ctx, screen, source, art);
+      original.frame(source, 0, 0, 176, 176);
     },
     actor(actor, x, y) {
       // 未替换的角色按原队列顺序接收 drawRegion，保留原作的透明度、旋转和遮挡。
       if (level === undefined || drawActor(ctx, actor, x, y, art) || drawProp(ctx, actor, x, y)) return;
       if (level === 4 && drawVehicle(ctx, actor, x, y, jeep)) return;
-      return ctx;
+      return original.layer;
     },
     number(image, value, x, y, alternate, plus) {
       if (level === undefined) return;
@@ -49,19 +50,15 @@ export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure
       ctx.stroke();
     },
     present(screen, source) {
-      // 菜单、简报和结算页保留整张原画，暂停时只取原屏菜单区。
-      if (level === undefined) {
-        ctx.drawImage(source, 0, 0);
-        return;
-      }
+      if (level === undefined) return;
       ctx.restore();
       level = undefined;
-      if (screen.state === GameState.Paused) ctx.drawImage(source, 44, 45, 89, 79, 44, 45, 89, 79);
       drawHud(ctx, screen, source, art.cast);
     },
   };
   const isolate = protect(onFailure);
   return {
+    story: renderer.story, illustration: isolate(renderer.illustration),
     terrain: isolate(renderer.terrain), actor: isolate(renderer.actor), rain: isolate(renderer.rain),
     number: isolate(renderer.number), present: isolate(renderer.present),
   };

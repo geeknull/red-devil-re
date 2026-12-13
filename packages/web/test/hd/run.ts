@@ -49,7 +49,7 @@ async function boot(page: Page, game: Game, mode: Mode, retry: boolean) {
     await route.fulfill({ status: 404 });
   });
   if (retry) {
-    const missing = game === 1 ? "game1-hd/valley.webp" : "game2-hd/sea.webp";
+    const missing = game === 1 ? "game1-hd/jeep.webp" : "game2-hd/navy.webp";
     await page.route("**/" + missing, route => route.fulfill({ status: 404 }), { times: 1 });
   }
   const time = Date.UTC(2025, 0, 1);
@@ -80,9 +80,10 @@ async function checkLayout(page: Page) {
   await page.setViewportSize(desktop);
 }
 
-async function checkDownload(page: Page, game: Game, frame: number) {
+async function checkDownload(page: Page, game: Game, frame: number, inLevel = true) {
   const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#save-pair").press("Enter")]);
-  assert.equal(download.suggestedFilename(), `game${game}-level1-F${frame}-compare.png`);
+  const prefix = inLevel ? "-level1" : "";
+  assert.equal(download.suggestedFilename(), `game${game}${prefix}-F${frame}-compare.png`);
   const png = await readFile(await download.path());
   // 从下载的 PNG 解码回像素，排除顶部说明和分隔线，整屏核对两侧确为同一时刻。
   await page.evaluate(async data => {
@@ -149,8 +150,16 @@ async function keyboard(page: Page, game: Game, mode: Mode, retry: boolean) {
   await advance(100);
   await press("Enter");
   if (game === 2) {
-    // 跳过开场动画，等任务简报展开后再确认。
-    await advance(29);
+    if (mode === "compare" && !retry) {
+      // 连续通关会跳过开场对白，这里等头像展开和文字出现后再核对。
+      await advance(80);
+      const intro = await page.evaluate(() => {
+        window.checkClassicScreen();
+        return window.controls();
+      });
+      assert.partialDeepStrictEqual(intro, { frames, state: 20 });
+      await checkDownload(page, game, frames - 1, false);
+    } else await advance(29);
     await press("Escape");
     await advance(46);
     await press("Escape");

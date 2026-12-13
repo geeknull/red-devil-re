@@ -3,76 +3,6 @@ import { ActorType, FLIP_VERTICAL_BIT, MIRROR_FLAG, SEQUENCE_MASK } from "../../
 
 type Ctx = CanvasRenderingContext2D;
 
-// 原包 14 类的五组云，由不同偏移的 2 至 4 块拼成。保留每组的外框和锚点。
-const clouds = [
-  [-6, -7, 16, 9, 0],
-  [-13, -8, 30, 13, 1],
-  [-20, -9, 45, 14, 0],
-  [-8, -9, 22, 13, 1],
-  [-9, -9, 24, 13, 0],
-] as const;
-const cloudCache = new WeakMap<HTMLImageElement, HTMLCanvasElement[]>();
-
-// 从海面远景原图提取两朵云。逐行取两侧天空作底色，把云的亮度转成透明度，
-// 这样云移到不同高度、掠过远山时不会带着一块矩形蓝底。
-function cloudImages(sea: HTMLImageElement) {
-  const cached = cloudCache.get(sea);
-  if (cached) return cached;
-  const images = [[5, 216, 598, 216], [672, 234, 574, 190]].map(([x, y, w, h]) => {
-    const canvas = sea.ownerDocument.createElement("canvas");
-    canvas.width = w / 2;
-    canvas.height = h / 2;
-    const c = canvas.getContext("2d")!;
-    c.drawImage(sea, x, y, w, h, 0, 0, canvas.width, canvas.height);
-    const pixels = c.getImageData(0, 0, canvas.width, canvas.height);
-    const data = pixels.data;
-    const stride = canvas.width * 4;
-    for (let row = 0; row < data.length; row += stride) {
-      const sky = (data[row] + data[row + stride - 4]) / 2 + 6;
-      for (let i = row; i < row + stride; i += 4) {
-        const light = Math.max(0, data[i] - sky);
-        data[i] = 211 + light * 0.3;
-        data[i + 1] = 233 + light * 0.16;
-        data[i + 2] = 255;
-        data[i + 3] = light * 1.45;
-      }
-    }
-    c.putImageData(pixels, 0, 0);
-    return canvas;
-  });
-  cloudCache.set(sea, images);
-  return images;
-}
-
-// 海鸥两种翼形各持续三帧，完全交给原动画选帧。
-function gull(c: Ctx, pose: number) {
-  c.lineCap = "round";
-  c.lineJoin = "round";
-  for (const shade of [true, false]) {
-    c.beginPath();
-    const dy = shade ? 0.5 : 0;
-    if (pose) {
-      c.moveTo(-5.5, -4.25 + dy);
-      c.quadraticCurveTo(-4, -2 + dy, -2, -2.25 + dy);
-      c.quadraticCurveTo(-0.75, -2.5 + dy, 0, -1.25 + dy);
-      c.quadraticCurveTo(1, -2.5 + dy, 2.25, -2.25 + dy);
-      c.quadraticCurveTo(4, -2 + dy, 6.5, -4.5 + dy);
-    } else {
-      c.moveTo(-5.5, -2.5 + dy);
-      c.quadraticCurveTo(-3, -5.25 + dy, 0, -1.25 + dy);
-      c.quadraticCurveTo(2.5, -5.5 + dy, 6.5, -3.5 + dy);
-    }
-    c.strokeStyle = shade ? "#397297" : "#f3feff";
-    c.lineWidth = shade ? 1 : 0.8;
-    c.stroke();
-  }
-  c.fillStyle = "#c7ecf7";
-  c.fillRect(-0.5, -1.75, 2, 0.75);
-  c.fillRect(0.75, -2, 0.75, 0.5);
-  c.fillStyle = "#fff4bf";
-  c.fillRect(1.5, -1.75, 0.75, 0.5);
-}
-
 function box(c: Ctx, color: string, x: number, y: number, w: number, h: number) {
   c.fillStyle = color;
   c.fillRect(x, y, w, h);
@@ -144,25 +74,18 @@ function medicine(c: Ctx) {
   box(c, "#ff775c", -3, -12, 12, 1);
 }
 
-export function drawProp(ctx: Ctx, actor: ActorBase, x: number, y: number, sea: HTMLImageElement): boolean {
+export function drawProp(ctx: Ctx, actor: ActorBase, x: number, y: number): boolean {
   const { typeId, actionCode, frameIndex } = actor;
-  if (typeId !== ActorType.DriftingFlotsam && typeId !== ActorType.PatrolFlyer && typeId !== ActorType.ItemPickup) return false;
+  // 云和海鸥沿用原包每块拼图的轮廓、位置与动画，由共用的四倍精灵层绘制。
+  if (typeId !== ActorType.ItemPickup) return false;
   const pose = actor.spriteDef["actionFrameGroups"][actionCode & SEQUENCE_MASK]?.[frameIndex];
   if (pose === undefined) return false;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(actionCode & MIRROR_FLAG ? -1 : 1, actionCode & FLIP_VERTICAL_BIT ? -1 : 1);
-  if (typeId === ActorType.DriftingFlotsam) {
-    const [dx, dy, w, h, image] = clouds[pose];
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(cloudImages(sea)[image], dx, dy, w, h);
-  } else if (typeId === ActorType.PatrolFlyer) {
-    gull(ctx, pose);
-  } else {
-    ctx.scale(0.5, 0.5);
-    if (pose === 2) medicine(ctx);
-    else supply(ctx, pose);
-  }
+  ctx.scale(0.5, 0.5);
+  if (pose === 2) medicine(ctx);
+  else supply(ctx, pose);
   ctx.restore();
   return true;
 }

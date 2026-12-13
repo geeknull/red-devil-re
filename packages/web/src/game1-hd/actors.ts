@@ -1,9 +1,11 @@
 import type { ActorBase } from "../../../game1/src/ActorBase.ts";
 import { ActorType, FLIP_VERTICAL_BIT, MIRROR_FLAG, SEQUENCE_MASK } from "../../../game1/src/constants.ts";
 import { gait } from "../hd/gait.ts";
-import { facesLeft, flash, sprites, variant, type ActorArt, type Pose } from "../hd/actor-art.ts";
+import { facesLeft, fitSprite, flash, sprites, variant, type ActorArt, type Pose } from "../hd/actor-art.ts";
 
 export type { ActorArt } from "../hd/actor-art.ts";
+
+type ActorFrame = Pick<ActorBase, "typeId" | "spriteDef" | "frameIndex" | "currentFrame" | "drawParam" | "orientation">;
 
 // 键为 a.bin 中的拼帧编号，不能拿 update 阶段的 actionId 代替真正绘制的那一帧。
 const player: Record<number, Pose> = {
@@ -36,7 +38,7 @@ const soldier: Record<number, Pose> = {
 };
 
 /** 调用方已执行原版可见性判断。只读拼帧表，不再调用 paint 或推进动画。 */
-export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: number, y: number, art: ActorArt): boolean {
+export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorFrame, x: number, y: number, art: ActorArt): boolean {
   const hero = actor.typeId === ActorType.Player;
   if (!hero && actor.typeId !== ActorType.ReconScoutEnemy && actor.typeId !== ActorType.MeleeBomberEnemy) return false;
   if (actor.orientation !== 0) return false;
@@ -90,17 +92,19 @@ export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: nu
     if (!hero) ctx.scale(-1, 1);
     const result = gait(ctx, art, image, {
       body: sprites[pose], role: hero ? "hero" : "guard", phase: hero ? id - 8 : id,
-      palette, top, bottom, right: hero ? right : -left,
+      palette, top, bottom, left: hero ? left : -right, right: hero ? right : -left,
       legsLeft: hero ? legX : -legEnd, legsRight: hero ? legEnd : -legX,
     });
     ctx.restore();
     return result;
   }
   const crop = image.ownerDocument && (palette || sheet !== "cast") ? variant(image, sprites[pose], palette) : null;
-  const w = right - left, h = bottom - top;
-  ctx.save();
-  ctx.translate((left + right) / 2, (top + bottom) / 2);
   const turn = pose === "roll" ? id - 41 : 0;
+  // 戴盔士兵的两个待机帧（组 4、17）相差一格高度。
+  const box = fitSprite(sw, sh, left, top, right, bottom, turn, pose === "watch" ? 40 : undefined);
+  const { width: w, height: h } = box;
+  ctx.save();
+  ctx.translate(box.left + w / 2, box.top + h / 2);
   if (turn) ctx.rotate(turn * Math.PI / 2);
   // 红头巾随原包旋至右下、左下、左上。攀爬的伸手、屈肘分别换边。
   if (pose === "roll") ctx.scale(1, -1);
@@ -110,9 +114,9 @@ export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: nu
   ctx.drawImage(crop ?? image, crop ? 0 : sx, crop ? 0 : sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
   ctx.restore();
   if (tip !== undefined) {
-    const edge = hero ? right : left;
-    const line = pose === "crouch" ? 0.41 : pose === "scoutKneel" ? 0.29 : hero ? 0.29 : 0.24;
-    flash(ctx, edge, top + h * line, tip - edge);
+    const edge = hero ? box.right : box.left;
+    const line = pose === "crouch" ? 0.39 : pose === "scoutKneel" ? 0.29 : hero ? 0.28 : 0.23;
+    flash(ctx, edge, box.top + h * line, tip - edge);
   } else if (impactX !== undefined) {
     ctx.fillStyle = "#c43236";
     ctx.fillRect(impactX - 2, impactY - 1, 4, 2);

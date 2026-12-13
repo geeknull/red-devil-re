@@ -76,6 +76,8 @@ function frame(type: number, action: number, index = 0, x = 0, y = 0) {
       map = (a, b) => before(a * c - b * s, a * s + b * c);
     },
     drawImage(_image: HTMLImageElement, u: number, v: number, w: number, h: number, dx: number, dy: number, dw: number, dh: number) {
+      assert.ok(dw > 0 && dh > 0 && Math.abs(dw / w - dh / h) < 1e-9,
+        `角色 ${type} 动作 ${action} 第 ${index} 帧变形，${w}×${h} → ${dw}×${dh}`);
       source.push(u, v, w, h);
       const [x0, y0] = map(dx, dy), [x1, y1] = map(dx + dw, dy + dh);
       body = [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)].map(Math.round);
@@ -104,19 +106,19 @@ function frame(type: number, action: number, index = 0, x = 0, y = 0) {
 for (const y of [86, 81]) {
   const dive = frame(0, 25 | MIRROR_FLAG, 0, 132, y);
   assert.deepEqual(dive.transforms, [4, 4, 2, 4, 4, 2, 4]);
-  assert.deepEqual(dive.body, [107, y - 20, 154, y + 8]);
+  assert.deepEqual(dive.body, [107, y - 19, 154, y + 8]);
   assert.deepEqual(dive.source, [439, 524, 366, 209]);
   assert.equal(dive.direction, 1);
 }
 const opponent = frame(3, 8, 0, 50, 81);
-assert.deepEqual(opponent.body, [35, 43, 74, 81]);
+assert.deepEqual(opponent.body, [35, 44, 74, 81]);
 assert.equal(opponent.direction, 1);
 assert.notDeepEqual(opponent.source, frame(3, 8, 1).source);
 assert.notDeepEqual(frame(3, 8, 1).source, frame(3, 8, 3).source);
-assert.deepEqual(frame(0, 26).body, [-22, -21, 25, 7]);
+assert.deepEqual(frame(0, 26).body, [-22, -20, 25, 7]);
 assert.ok(frame(0, 26).effects > 0);
 assert.equal(frame(0, 25).effects, 0);
-assert.deepEqual(frame(0, 19).body, [-12, -46, 8, -6]);
+assert.deepEqual(frame(0, 19).body, [-12, -41, 8, -6]);
 assert.notEqual(frame(0, 18).direction, frame(0, 20).direction);
 assert.equal(frame(5, 0).drawn, false);
 
@@ -142,7 +144,7 @@ for (const pose of walk) {
   assert.equal(pose.layers.length, 2);
   const [feet, upper] = pose.layers;
   assert.equal(feet[3], 0);
-  assert.deepEqual([upper[0], upper[2]], [-10, 24]);
+  assert.deepEqual([upper[0], upper[2]], [-9, 22]);
   assert.equal(upper[3] - upper[1], 24);
   assert.equal(upper[3] - feet[1], 2, "腰带要压住腿部");
 }
@@ -152,6 +154,9 @@ for (const type of [1, 3, 4]) {
   assert.equal(new Set(steps.map(p => p.source[0])).size, 4);
 }
 assert.deepEqual(frame(0, 3).source, [723, 179, 392, 328], "倒地过渡应低头跪下");
+assert.deepEqual(frame(4, 1).source, [113, 565, 205, 230], "哨兵跪倒时不能变成戴盔士兵蹲姿");
+assert.deepEqual(frame(4, 2).source, [868, 677, 338, 118], "哨兵趴下时也不能戴盔");
+assert.notDeepEqual(frame(0, 7).body, frame(0, 29, 1).body, "举手时应保留原作的一格起伏");
 assert.deepEqual(frame(0, 10, 1).rotations, [-Math.PI / 4]);
 assert.deepEqual(frame(0, 10, 2).rotations, [Math.PI / 4]);
 assert.deepEqual(frame(0, 10, 3).rotations, []);

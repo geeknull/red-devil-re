@@ -13,6 +13,19 @@ export interface ActorArt {
 
 export type Sprite = readonly [sheet: string, x: number, y: number, width: number, height: number];
 
+// 原包外框含背包、道具和伸出的手脚，不能直接作为新图的宽高。
+// 只用一个缩放系数，绕原框中线收窄，脚底仍落在原帧的底边上。
+export function fitSprite(sw: number, sh: number, left: number, top: number, right: number, bottom: number,
+  turn: number, referenceHeight = bottom - top) {
+  const swap = turn % 2 !== 0;
+  const w = swap ? sh : sw, h = swap ? sw : sh;
+  // 对同一裁片的相邻起伏帧，以最高帧定比例，否则两帧都受限于宽度时起伏会消失。
+  const scale = Math.min((right - left) / w, referenceHeight / h) * ((bottom - top) / referenceHeight);
+  const width = w * scale, height = h * scale;
+  const x = (left + right - width) / 2;
+  return { left: x, right: x + width, top: bottom - height, width, height };
+}
+
 // 透明图集的有效像素边界。不同的预备、出手、收势分别对应原包拼帧。
 export const sprites = {
   idle: ["cast", 475, 54, 253, 315],

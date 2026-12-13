@@ -100,7 +100,7 @@ export async function prepareDisplay<View>(classic: HTMLCanvasElement, id: 1 | 2
   if (requested !== "classic") await load();
   return (game: Session & { worldView?: View }) => {
     let comparing = false;
-    const live = "两屏同步 · 菜单保留原画";
+    const live = "两屏同步 · 原版地图与过场";
     function setFrozen(value: boolean) {
       if (value && frameInfo(game, id).frame < 0) return;
       game.setFrameFrozen(value);
@@ -142,7 +142,7 @@ export async function prepareDisplay<View>(classic: HTMLCanvasElement, id: 1 | 2
         toggle.textContent = active ? "切回经典画面" : "开启高清画面";
         compare.textContent = "左右对比";
         const label = id === 1 ? "一代全 8 关" : "二代全 7 关";
-        status.textContent = active ? "关卡高清 · 菜单保留原画" : label + " · 可随时切换";
+        status.textContent = active ? "高清画面 · 含开场与过场" : label + " · 可随时切换";
         if (failed) status.textContent = "高清暂不可用，已保留经典画面。可重试。";
       }
       const href = setMode(new URL(location.href), mode);

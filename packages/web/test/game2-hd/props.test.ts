@@ -8,30 +8,6 @@ import { drawProp } from "../../src/game2-hd/props.ts";
 
 await loadGameFixtures(2);
 
-// 用两侧相同、中心较亮的图模拟海面远景，验证透底和缓存。
-let prepared = 0;
-const sea = {
-  ownerDocument: {
-    createElement() {
-      prepared++;
-      return {
-        getContext: () => ({
-          drawImage() {},
-          getImageData(_x: number, _y: number, w: number) {
-            const data = new Uint8ClampedArray(w * 4).fill(80);
-            data[4] = 160;
-            return { data };
-          },
-          putImageData({ data }: ImageData) {
-            assert.equal(data[3], 0, "去除天空底色");
-            assert.ok(data[7] > 0 && data[7] < 160, "云层不应完全不透明");
-          },
-        }),
-      };
-    },
-  },
-} as unknown as HTMLImageElement;
-
 function sample(type: number, action: number, index = 0) {
   const actor = new ActorBase(type, SpriteDef.loadFromArchive(type)!);
   actor.setAction(action);
@@ -51,7 +27,7 @@ function sample(type: number, action: number, index = 0) {
     fillRect(x: number, y: number, w: number, h: number) { this.moveTo(x, y); this.moveTo(x + w, y + h); },
     drawImage(_source: unknown, x: number, y: number, w: number, h: number) { this.fillRect(x, y, w, h); },
   };
-  const drawn = drawProp(ctx as unknown as CanvasRenderingContext2D, actor, 50, 71, sea);
+  const drawn = drawProp(ctx as unknown as CanvasRenderingContext2D, actor, 50, 71);
   assert.equal(saves, 0);
   assert.equal(drawn, points.length > 0);
   const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
@@ -62,15 +38,10 @@ assert.deepEqual([0, 1, 2].map(i => sample(7, i).bounds), [
   [-8, -17, 9, 0], [-7, -18, 8, 0], [-7, -14, 8, 0],
 ]);
 assert.deepEqual(sample(7, 2 | MIRROR_FLAG).bounds, [-8, -14, 7, 0]);
-assert.deepEqual([0, 1, 2, 3, 4].map(i => sample(14, i).bounds), [
-  [-6, -7, 10, 2], [-13, -8, 17, 5], [-20, -9, 25, 5], [-8, -9, 14, 4], [-9, -9, 15, 4],
-]);
-assert.equal(prepared, 2, "同一张远景仅提取两朵云");
-const wings = Array.from({ length: 6 }, (_, i) => sample(15, 0, i).points);
-assert.deepEqual(wings[0], wings[2]);
-assert.notDeepEqual(wings[2], wings[3]);
-assert.deepEqual(wings[3], wings[5]);
-assert.deepEqual(sample(15, MIRROR_FLAG).points, wings[0].map(([x, y]) => [-x, y]));
-assert.deepEqual(sample(15, 0, 6).points, []);
-assert.deepEqual(sample(0, 0).points, []);
-console.log("二代三种补给、五组云、海鸥双翼姿态与镜像通过");
+// 五组云和海鸥的两种翼形都必须交回原包绘制，不能在道具层重画或重复叠加。
+for (const i of [0, 1, 2, 3, 4]) assert.deepEqual(sample(14, i).points, []);
+for (let i = 0; i < 6; i++) {
+  assert.deepEqual(sample(15, 0, i).points, []);
+  assert.deepEqual(sample(15, MIRROR_FLAG, i).points, []);
+}
+console.log("二代三种补给通过，云和海鸥全部沿用原包动态拼帧");

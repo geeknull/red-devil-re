@@ -26,6 +26,7 @@ function rgb24(ctx: CanvasRenderingContext2D): string {
 export async function play(
   s: Game1["screen"] | Game2["canvas"], scene: Scene, script: Script | undefined,
   ctx: CanvasRenderingContext2D, send: (batch: string[]) => Promise<void>, check?: (frame: number) => void,
+  afterPaint?: (frame: number) => void,
 ) {
   const { game, frames } = scene;
   const keymap = game === 1 ? GAME1_KEYMAP : GAME2_KEYMAP;
@@ -53,6 +54,7 @@ export async function play(
       else s.keyReleased(code);
     }
     s.repaint();
+    afterPaint?.(f);
     if (script) states.push(captureState(s, game));
     if (campaign) {
       const boss = "state" in s ? s.boss : Boss2.instance;

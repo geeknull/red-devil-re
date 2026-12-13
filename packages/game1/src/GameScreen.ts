@@ -53,8 +53,10 @@ const INT_MIN = -2147483648; // Integer.MIN_VALUE / 0x80000000
 
 /** 可选的第二块显示屏。只接收原作本帧实际画出的内容，不自行推进动画或取随机数。 */
 export interface WorldView {
+  story: Graphics["storyLayer"];
+  illustration(id: number, def: SpriteDef, x: number, y: number, sequence: number, frame: number): boolean | undefined;
   terrain(screen: GameScreen, source: HTMLCanvasElement): void;
-  actor(actor: ActorBase, x: number, y: number): CanvasRenderingContext2D | undefined;
+  actor(actor: ActorBase, x: number, y: number): Graphics["regionLayer"];
   number(image: Image, value: number, x: number, y: number, alternate: boolean, plus: boolean): void;
   rain(x: number, y: number, long: boolean): void;
   present(screen: GameScreen, source: HTMLCanvasElement): void;
@@ -231,6 +233,7 @@ export class GameScreen extends Canvas {
    */
   paint(var1_1: Graphics): void {
     this.painting = true;
+    var1_1.storyLayer = this.worldView?.story;
     ++this.frameCounter;
     try {
       switch (this.state) {
@@ -468,8 +471,8 @@ export class GameScreen extends Canvas {
   private paintMainMenu(graphics: Graphics): void {
     GameScreen.fillRectClipped(graphics, 0, 0, GameScreen.screenWidth, GameScreen.screenHeight, 0);
     graphics.drawImage(this.menuImage!, 18, 9, 20);
-    LevelLoader.spriteDefPool[8]!.paintSequenceFrame(graphics, 128, 190, INT_MIN, this.frameCounter % 3, 0, 0);
-    LevelLoader.spriteDefPool[0]!.paintSequenceFrame(graphics, 153, 159, INT_MIN, this.frameCounter % 3, 0, 0);
+    this.illustration(graphics, 8, 128, 190, INT_MIN, this.frameCounter % 3);
+    this.illustration(graphics, 0, 153, 159, INT_MIN, this.frameCounter % 3);
     graphics.setClip(0, 0, GameScreen.screenWidth, GameScreen.screenHeight);
     if (this.menuActive) {
       const var2_3 = this.pollInputAction();
@@ -1192,6 +1195,8 @@ export class GameScreen extends Canvas {
    */
   // a(Graphics) → a_G
   renderWorld(graphics: Graphics): void {
+    const story = graphics.storyLayer;
+    graphics.storyLayer = undefined;
     const cameraPxX = this.cameraX >> 10;
     const cameraPxY = this.cameraY >> 10;
     this.tileMap.draw(graphics);
@@ -1285,6 +1290,7 @@ export class GameScreen extends Canvas {
         ++particleIdx;
       }
     }
+    graphics.storyLayer = story;
   }
 
   /**
@@ -2228,6 +2234,18 @@ export class GameScreen extends Canvas {
     }
   }
 
+  // 菜单、简报和片尾直接调用拼帧器。只在第二屏已有对应姿势时略过其部件副本。
+  private illustration(graphics: Graphics, id: number, x: number, y: number, sequence: number, frame: number) {
+    const def = LevelLoader.spriteDefPool[id]!;
+    const story = graphics.storyLayer;
+    if (story && this.worldView?.illustration(id, def, x, y, sequence, frame)) graphics.storyLayer = undefined;
+    try {
+      def.paintSequenceFrame(graphics, x, y, sequence, frame, 0, 0);
+    } finally {
+      graphics.storyLayer = story;
+    }
+  }
+
   // b(Graphics,int,int,int,int,int) → b_GIIIII（绘制 d 精灵某帧并判定动画终止）
   private drawBriefingAnim(graphics: Graphics, spriteDefIndex: number, frameId: number, x: number, y: number, frameIndex: number): boolean {
     const frameCount = LevelLoader.spriteDefPool[spriteDefIndex]!.getSequenceFrameCount(frameId & SEQUENCE_MASK); // short
@@ -2235,7 +2253,7 @@ export class GameScreen extends Canvas {
       this.animFrameIndex = 0;
       frameIndex = 0;
     }
-    LevelLoader.spriteDefPool[spriteDefIndex]!.paintSequenceFrame(graphics, x, y, frameId, frameIndex, 0, 0);
+    this.illustration(graphics, spriteDefIndex, x, y, frameId, frameIndex);
     return frameIndex >= frameCount - 1;
   }
 
@@ -2330,10 +2348,10 @@ export class GameScreen extends Canvas {
     if (LevelLoader.spriteDefPool[portraitSpriteDefIndex] == null) {
       LevelLoader.spriteDefPool[portraitSpriteDefIndex] = SpriteDef.loadFromBin(portraitSpriteDefIndex);
     }
-    LevelLoader.spriteDefPool[portraitSpriteDefIndex]!.paintSequenceFrame(graphics, 145, portraitY, 0, animTick % portraitFrameMod, 0, 0);
+    this.illustration(graphics, portraitSpriteDefIndex, 145, portraitY, 0, animTick % portraitFrameMod);
     GameScreen.fillRectClipped(graphics, 135, 0, 25, 6, 0);
     GameScreen.fillRectClipped(graphics, 135, 34, 25, 25, 0);
-    LevelLoader.spriteDefPool[0]!.paintSequenceFrame(graphics, 25, 212, 0, animTick % 3, 0, 0);
+    this.illustration(graphics, 0, 25, 212, 0, animTick % 3);
     GameScreen.fillRectClipped(graphics, 0, 200, 50, 8, 0);
     graphics.setColor(65280);
     graphics.setClip(0, 0, GameScreen.screenWidth, GameScreen.screenHeight);

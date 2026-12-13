@@ -146,18 +146,8 @@ async function boot(): Promise<void> {
     }
   }
 
-  // 音频：建共享 AudioContext（初始 suspended），用户首次按键/点击后 resume（绕过自动播放限制）。
-  // 先注入，使关卡加载阶段构造的 Sound 能解码 WAV；播放在 resume 后生效。
-  const AudioCtor = (window.AudioContext ?? (window as any).webkitAudioContext) as typeof AudioContext | undefined;
-  if (AudioCtor) {
-    const audio = new AudioCtor();
-    setAudioContext(audio);
-    const resume = () => {
-      if (audio.state === "suspended") void audio.resume();
-    };
-    window.addEventListener("keydown", resume);
-    window.addEventListener("pointerdown", resume);
-  }
+  // 关卡加载之前接入音频，静音时保持原作的音乐和音效进度。
+  prepareAudio();
 
   // 直达高清时在主循环启动前解码。经典入口不预取高清资源。
   const make = await def.prepare(screen);
@@ -166,6 +156,51 @@ async function boot(): Promise<void> {
   configureScreen({ width: def.width, height: def.height, scale: SCALE, screen, keymap: def.keymap });
   const midlet = make();
   midlet.startApp();
+}
+
+function prepareAudio() {
+  const button = document.querySelector<HTMLButtonElement>("#sound-toggle")!;
+  const state = (on: boolean) => {
+    button.setAttribute("aria-pressed", String(on));
+    button.textContent = on ? "网页声音 · 开" : "网页声音 · 关";
+  };
+  let audio: AudioContext;
+  try {
+    const AudioCtor = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    audio = new AudioCtor();
+  } catch {
+    button.textContent = "声音不可用";
+    button.title = "浏览器无法创建音频输出";
+    return;
+  }
+  const volume = audio.createGain();
+  volume.gain.value = 0;
+  volume.connect(audio.destination);
+  setAudioContext(audio, volume);
+  // 首次操作仅恢复音频时钟。只有显式开启网页声音才能听到输出。
+  const resume = () => {
+    if (audio.state === "suspended") void audio.resume().catch(() => {
+      volume.gain.value = 0;
+      state(false);
+    });
+  };
+  window.addEventListener("keydown", resume);
+  window.addEventListener("pointerdown", resume);
+  button.disabled = false;
+  button.onclick = () => {
+    const on = volume.gain.value === 0;
+    volume.gain.value = on ? 1 : 0;
+    state(on);
+    if (on) resume();
+    button.blur();
+  };
+  // 聚焦按钮时的确认键不得传给游戏。
+  button.onkeydown = button.onkeyup = event => {
+    if (event.code !== "Enter" && event.code !== "Space") return;
+    event.stopPropagation();
+    event.preventDefault();
+    if (event.type === "keyup") button.click();
+  };
 }
 
 /** 在画布外渲染本游戏的按键对照表。 */

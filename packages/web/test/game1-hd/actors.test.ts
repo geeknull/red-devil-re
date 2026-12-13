@@ -61,6 +61,8 @@ function frame(type: number, sequence: number, index = 0, rotation = 0) {
     },
     drawImage(sheet: HTMLImageElement, u: number, v: number, w: number, h: number, x: number, y: number, dw: number, dh: number) {
       source.push(sheet, u, v, w, h);
+      assert.ok(dw > 0 && dh > 0 && Math.abs(dw / w - dh / h) < 1e-9,
+        `角色 ${type} 动作 ${sequence} 第 ${index} 帧变形，${w}×${h} → ${dw}×${dh}`);
       const [l, t] = map(x, y), [r, b] = map(x + dw, y + dh);
       bounds = [Math.min(l, r) - 60, Math.min(t, b) - 120, Math.max(l, r) - 60, Math.max(t, b) - 120].map(Math.round);
       layers.push(bounds);
@@ -80,25 +82,26 @@ function frame(type: number, sequence: number, index = 0, rotation = 0) {
   return { drawn, layers, bounds, source, direction, marks };
 }
 
-assert.deepEqual(frame(0, 0).bounds, [-10, -38, 25, 0]);
-assert.deepEqual(frame(0, MIRROR_FLAG).bounds, [-25, -38, 10, 0]);
-assert.deepEqual(frame(0, FLIP_VERTICAL_BIT).bounds, [-10, 0, 25, 38]);
+assert.deepEqual(frame(0, 0).bounds, [-8, -38, 23, 0]);
+assert.deepEqual(frame(0, MIRROR_FLAG).bounds, [-23, -38, 8, 0]);
+assert.deepEqual(frame(0, FLIP_VERTICAL_BIT).bounds, [-8, 0, 23, 38]);
 assert.equal(frame(0, 0).direction, -1);
 assert.equal(frame(0, MIRROR_FLAG).direction, 1);
 assert.notDeepEqual(frame(0, 2).source, frame(0, 2, 1).source);
-assert.deepEqual(frame(0, 3).bounds, [-17, -35, 26, 0]);
-assert.deepEqual(frame(0, 19).bounds, [-13, -26, 12, 0]);
-assert.deepEqual(frame(0, 19, 2).bounds, [-12, -25, 13, 0]);
-assert.deepEqual(frame(0, 24).bounds, [-11, -46, 9, -5]);
-assert.deepEqual(frame(0, 27).bounds, [-9, -38, 13, -12]);
+assert.deepEqual(frame(0, 3).bounds, [-10, -35, 19, 0]);
+assert.deepEqual(frame(0, 19).bounds, [-13, -22, 12, 0]);
+assert.deepEqual(frame(0, 19, 2).bounds, [-12, -22, 13, 0]);
+assert.deepEqual(frame(0, 24).bounds, [-11, -40, 9, -5]);
+assert.deepEqual(frame(0, 27).bounds, [-9, -37, 13, -12]);
 assert.notEqual(frame(0, 18).direction, frame(0, 25).direction);
-assert.deepEqual(frame(0, 6).bounds, [-10, -40, 25, 0], "闪光不应拉宽人物");
+assert.deepEqual(frame(0, 6).bounds, [-9, -40, 24, 0], "闪光不应拉宽人物");
 assert.ok(frame(0, 6).marks > 0);
 assert.equal(frame(0, 6, 1).marks, 0);
 assert.equal(frame(0, 29).marks, 0, "空弹匣不应绘制闪光");
 assert.ok(frame(0, 23).marks > 0);
 assert.deepEqual(frame(1, 3).bounds, [-21, -41, 13, 0]);
 assert.equal(frame(1, 0).direction, -1);
+assert.notDeepEqual(frame(2, 0).bounds, frame(2, 0, 1).bounds, "士兵待机仍保留一格起伏");
 assert.notDeepEqual(frame(1, 1).source, frame(1, 1, 1).source);
 assert.notDeepEqual(frame(1, 2).source, frame(2, 2).source);
 assert.notDeepEqual(frame(2, 2).source, frame(2, 2, 1).source);
@@ -114,6 +117,13 @@ for (const type of [0, 1, 2]) {
       const mirrored = frame(type, seq | MIRROR_FLAG, i);
       assert.ok(normal.drawn && mirrored.drawn, `缺少角色 ${type} 动作 ${seq} 帧 ${i}`);
       const [l, t, r, b] = normal.bounds;
+      const id = def["sequencePoseIndices"][seq][i];
+      const dx = def.poseModuleOffsetX[id], dy = def.poseModuleOffsetY[id];
+      const { widths, heights } = def["atlas"];
+      const parts = Array.from(def["poseModuleFrames"][id]);
+      assert.ok(l >= Math.min(...dx) && t >= Math.min(...dy));
+      assert.ok(r <= Math.max(...parts.map((c, j) => dx[j] + widths[c])));
+      assert.equal(b, Math.max(...parts.map((c, j) => dy[j] + heights[c])), "落脚点应和原包一致");
       assert.deepEqual(mirrored.bounds, [-r, t, -l, b]);
       assert.deepEqual(mirrored.source, normal.source);
       frames++;
@@ -126,7 +136,7 @@ for (const pose of walk) {
   assert.equal(pose.layers.length, 2);
   const [feet, upper] = pose.layers;
   assert.equal(feet[3], 1);
-  assert.deepEqual([upper[0], upper[2]], [-7, 27]);
+  assert.deepEqual([upper[0], upper[2]], [-6, 25]);
   assert.equal(upper[3] - upper[1], 24);
   assert.equal(upper[3] - feet[1], 2, "腰带要压住腿部");
 }

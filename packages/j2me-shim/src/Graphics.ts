@@ -27,6 +27,13 @@ export const TRANS_ROT90 = 5;
 export const TRANS_ROT270 = 6;
 export const TRANS_MIRROR_ROT90 = 7;
 
+/** 第二屏接收本次解码的原始裁片。位置、旋转、镜像仍由同一套 MIDP 变换决定。 */
+export interface RegionLayer {
+  ctx: CanvasRenderingContext2D;
+  draw(src: Image, x: number, y: number, w: number, h: number): void;
+  clipped(clip: Readonly<{ x: number; y: number; w: number; h: number }>, paint: (ctx: CanvasRenderingContext2D) => void): void;
+}
+
 export class Graphics {
   private tx = 0;
   private ty = 0;
@@ -35,7 +42,9 @@ export class Graphics {
 
   readonly ctx: CanvasRenderingContext2D;
   /** 可选的精灵副本目标，共用解码和变换，调用者自行设置缩放和视口裁剪。 */
-  regionLayer?: CanvasRenderingContext2D;
+  regionLayer?: RegionLayer;
+  /** 菜单和演出共用原始指令，文字在第二屏按原字距直接排印。 */
+  storyLayer?: RegionLayer;
   readonly width: number;
   readonly height: number;
   private font: Font = Font.getDefaultFont();
@@ -137,6 +146,10 @@ export class Graphics {
     recordOp(`fillRect ${x},${y},${w},${h}`);
     this.ctx.fillStyle = this.css();
     this.ctx.fillRect(x + this.tx, y + this.ty, w, h);
+    this.storyLayer?.clipped(this.clip, ctx => {
+      ctx.fillStyle = this.css();
+      ctx.fillRect(x + this.tx, y + this.ty, w, h);
+    });
   }
 
   drawRect(x: number, y: number, w: number, h: number): void {
@@ -144,6 +157,10 @@ export class Graphics {
     this.ctx.strokeStyle = this.css();
     // J2ME drawRect 宽高表示像素跨度，描边宽 1，偏移半像素对齐
     this.ctx.strokeRect(x + this.tx + 0.5, y + this.ty + 0.5, w, h);
+    this.storyLayer?.clipped(this.clip, ctx => {
+      ctx.strokeStyle = this.css();
+      ctx.strokeRect(x + this.tx + 0.5, y + this.ty + 0.5, w, h);
+    });
   }
 
   fillRoundRect(x: number, y: number, w: number, h: number, _aw: number, _ah: number): void {
@@ -153,6 +170,19 @@ export class Graphics {
 
   drawLine(x1: number, y1: number, x2: number, y2: number): void {
     recordOp(`drawLine ${x1},${y1},${x2},${y2}`);
+    this.storyLayer?.clipped(this.clip, ctx => {
+      if (x1 === x2 && y1 === y2) {
+        ctx.fillStyle = this.css();
+        ctx.fillRect(x1 + this.tx, y1 + this.ty, 1, 1);
+        return;
+      }
+      ctx.strokeStyle = this.css();
+      ctx.beginPath();
+      ctx.lineCap = "square";
+      ctx.moveTo(x1 + this.tx + 0.5, y1 + this.ty + 0.5);
+      ctx.lineTo(x2 + this.tx + 0.5, y2 + this.ty + 0.5);
+      ctx.stroke();
+    });
     if (x1 === x2 || y1 === y2) {
       // 横竖线和单点用方形端点向外补齐各半个像素。
       const cap = this.ctx.lineCap;
@@ -194,6 +224,11 @@ export class Graphics {
     }
     const [dx, dy] = this.anchorTopLeft(x, y, img.getWidth(), img.getHeight(), anchor);
     this.ctx.drawImage(img.source(), dx + this.tx, dy + this.ty);
+    const layer = this.storyLayer;
+    layer?.clipped(this.clip, ctx => {
+      ctx.translate(dx + this.tx, dy + this.ty);
+      layer.draw(img, 0, 0, img.getWidth(), img.getHeight());
+    });
   }
 
   /**
@@ -223,17 +258,21 @@ export class Graphics {
     const [tlx, tly] = this.anchorTopLeft(dx, dy, dw, dh, anchor);
 
     this.blitRegion(this.ctx, src, sx, sy, w, h, transform, tlx, tly, dw, dh);
-    if (this.regionLayer) this.blitRegion(this.regionLayer, src, sx, sy, w, h, transform, tlx, tly, dw, dh);
+    const layer = this.regionLayer;
+    if (layer) this.blitRegion(layer.ctx, src, sx, sy, w, h, transform, tlx, tly, dw, dh, layer);
+    const story = this.storyLayer;
+    story?.clipped(this.clip, ctx => this.blitRegion(ctx, src, sx, sy, w, h, transform, tlx, tly, dw, dh, story));
   }
 
   private blitRegion(ctx: CanvasRenderingContext2D, src: Image, sx: number, sy: number, w: number, h: number,
-    transform: number, tlx: number, tly: number, dw: number, dh: number): void {
+    transform: number, tlx: number, tly: number, dw: number, dh: number, layer?: RegionLayer): void {
     ctx.save();
     try {
       ctx.translate(tlx + this.tx, tly + this.ty);
       // 将变换矩阵设置到“目标区域局部坐标”，再以 (-sx,-sy) 贴源
       this.applyTransform(ctx, transform, dw, dh);
-      ctx.drawImage(src.source(), sx, sy, w, h, 0, 0, w, h);
+      if (layer) layer.draw(src, sx, sy, w, h);
+      else ctx.drawImage(src.source(), sx, sy, w, h, 0, 0, w, h);
     } finally {
       ctx.restore();
     }
@@ -313,16 +352,20 @@ export class Graphics {
     else if (anchor & VCENTER) topY = y - ((h / 2) | 0);
     else if (anchor & BASELINE) topY = y - f.getBaselinePosition();
     // 逐字网格渲染：推进量取自字体度量，保证绘制布局与 substringWidth 一致
-    this.ctx.fillStyle = this.css();
-    this.ctx.font = f.cssFont;
-    this.ctx.textAlign = "left";
-    this.ctx.textBaseline = "top";
-    let cx = sx + this.tx;
-    const cy = topY + this.ty;
-    for (let i = 0; i < len; i++) {
-      this.ctx.fillText(str.charAt(offset + i), cx, cy);
-      cx += f.charWidth(str.charCodeAt(offset + i));
-    }
+    const paint = (ctx: CanvasRenderingContext2D) => {
+      ctx.fillStyle = this.css();
+      ctx.font = f.cssFont;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      let cx = sx + this.tx;
+      const cy = topY + this.ty;
+      for (let i = 0; i < len; i++) {
+        ctx.fillText(str.charAt(offset + i), cx, cy);
+        cx += f.charWidth(str.charCodeAt(offset + i));
+      }
+    };
+    paint(this.ctx);
+    this.storyLayer?.clipped(this.clip, paint);
   }
 
   /** 对应 Graphics.drawChar。 */

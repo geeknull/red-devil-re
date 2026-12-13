@@ -336,6 +336,7 @@ export class LevelScene {
         return;
       }
       case LevelSubState.MissionDialog: {
+        graphics.storyLayer = this.canvas.worldView?.dialogue();
         this.renderDialogBar(graphics);
       }
     }

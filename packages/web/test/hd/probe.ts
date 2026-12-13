@@ -12,24 +12,74 @@ import type { Script } from "../pixels/fixture.ts";
 import { play } from "../pixels/play.ts";
 import { contact } from "./contact.ts";
 
-// 排除底栏。在四个相邻且同色的原生像素中心之间取样，最近邻和双线性放大都会保持同色。
+// 游戏区排除底栏。统计同一格内部的细节，另在角色叠加前核对地图的原生色值。
 function checkDetail(canvas: HTMLCanvasElement, native: CanvasRenderingContext2D, frame: number) {
   const { width, height } = canvas;
   if (width !== 704 || height !== native.canvas.height * 4 || canvas.hidden) throw new Error(`F${frame} 高清画布尺寸或可见性异常`);
   const playHeight = native.canvas.height - 32;
-  const source = new Uint32Array(native.getImageData(0, 0, 176, playHeight).data.buffer);
   const pixels = new Uint32Array(canvas.getContext("2d")!.getImageData(0, 0, width, playHeight * 4).data.buffer);
   let detail = 0;
-  for (let y = 0; y < playHeight - 1; y++) {
-    for (let x = 0; x < 175; x++) {
-      const p = y * 176 + x;
-      if (source[p] !== source[p + 1] || source[p] !== source[p + 176] || source[p] !== source[p + 177]) continue;
-      const i = (4 * y + 2) * width + 4 * x + 2;
-      if (pixels[i] !== pixels[i + 3] || pixels[i] !== pixels[i + 3 * width]) detail++;
+  for (let y = 0; y < playHeight; y++) {
+    for (let x = 0; x < 176; x++) {
+      const i = 4 * y * width + 4 * x;
+      const center = pixels[i + width + 1];
+      if (pixels[i] !== center || pixels[i + 3] !== center ||
+          pixels[i + 3 * width] !== center || pixels[i + 3 * width + 3] !== center) detail++;
     }
   }
   if (detail < 300) throw new Error(`F${frame} 高清游戏区只有 ${detail} 个像素格含新细节`);
   return pixels;
+}
+
+// 直接观察正式页面的绘制，避免测试只证明算法可用，却没发现某关仍用了其他底图。
+function observeMap(game: GameScreen | GameCanvas, hd: HTMLCanvasElement, frames: number[]) {
+  const pending = new Set(frames);
+  const ctx = hd.getContext("2d")!;
+  function check(source: HTMLCanvasElement, frame: number) {
+    if (!pending.has(frame)) return;
+    const w = source.width, h = source.height - 32;
+    const colors = new Uint32Array(source.getContext("2d")!.getImageData(0, 0, w, h).data.buffer);
+    const pixels = new Uint32Array(ctx.getImageData(0, 0, hd.width, h * 4).data.buffer);
+    let refined = false;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = (4 * y + 1) * hd.width + 4 * x + 1, c = colors[y * w + x];
+      if (pixels[p] !== c || pixels[p + 1] !== c || pixels[p + hd.width] !== c || pixels[p + hd.width + 1] !== c) {
+        throw new Error(`F${frame} 地图 (${x},${y}) 中心与原图不同`);
+      }
+      if (pixels[p - hd.width - 1] !== c) refined = true;
+    }
+    if (!refined) throw new Error(`F${frame} 地图仅放大`);
+    pending.delete(frame);
+  }
+  if ("state" in game) {
+    const view = game.worldView!, draw = view.terrain;
+    view.terrain = (screen, src) => {
+      draw(screen, src);
+      check(src, screen.frameCounter - 1);
+    };
+  } else {
+    const view = game.worldView!, draw = view.terrain;
+    view.terrain = (canvas, map, src) => {
+      const layer = draw(canvas, map, src);
+      if (layer) check(src, canvas.globalFrame - 1);
+      return layer;
+    };
+  }
+  return () => {
+    if (pending.size) throw new Error("未通过高清地图检查的帧 " + [...pending].join(", "));
+  };
+}
+
+// 系统字形依赖设备，核对两边实际排出的字符、字距、坐标和缩放倍率。
+function observeText(ctx: CanvasRenderingContext2D, scale: number) {
+  const text = ctx.fillText;
+  const chars: string[] = [];
+  ctx.fillText = function (str, x, y) {
+    const m = ctx.getTransform();
+    chars.push(`${str} ${x},${y} ${m.a / scale},${m.d / scale}`);
+    text.call(ctx, str, x, y);
+  };
+  return () => chars.splice(0).join("|");
 }
 
 // 画廊能发现漏图，实战还要确认渲染器确实接管了主角。只观察游戏已有的绘制调用。
@@ -72,11 +122,20 @@ async function playHD(scene: Scene, script: Script, samples: number[], capture: 
   const midlet = scene.game === 1 ? Game1 : Game2;
   midlet.random.setSeed(script.seed);
   const hero = observeHero(game);
+  const checkMaps = observeMap(game, hd, [...samples, ...("state" in game ? [254, 369, 379, 395] : [501, 562])]);
+  const classicText = observeText(native, 1);
+  const hdText = observeText(hd.getContext("2d")!, 4);
+  const textFrames = "state" in game ? [99, 121, 663] : [99, 114, 673, 6461];
   let levels = 0;
   let first: Uint32Array | undefined;
   const captures: Record<string, string> = {};
   // 时钟在导航前已暂停。每次只触发一次 repaint，直接读取原生缓冲，跳过网页的三倍放大。
-  const trace = await play(game, scene, script, native, window.sendFrames, frame => {
+  const trace = await play(game, scene, script, native, window.sendFrames, undefined, frame => {
+    const original = classicText(), enlarged = hdText();
+    if (textFrames.includes(frame) && (!original || enlarged !== original)) {
+      throw new Error(`F${frame} 菜单或剧情没有按原排版在四倍画布绘制文字`);
+    }
+    if (frame === 99 || (scene.game === 1 && frame === 7050)) checkDetail(hd, native, frame);
     if (scene.game === 2) checkPanel(hd, frame);
     if (frame === samples[levels] - 5) first = checkDetail(hd, native, frame);
     if (frame === samples[levels]) {
@@ -96,6 +155,7 @@ async function playHD(scene: Scene, script: Script, samples: number[], capture: 
       levels++;
     }
   });
+  checkMaps();
   return { ...trace, captures, levels, hero: hero() };
 }
 

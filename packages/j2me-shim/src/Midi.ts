@@ -7,6 +7,8 @@
  * 让音乐能在浏览器里响起（复古芯片音风格），不引入任何外部依赖或音色库。
  */
 
+import { audioOutput } from "./AudioOutput.ts";
+
 interface NoteEvent {
   t: number; // 绝对时间(秒)
   on: boolean;
@@ -303,7 +305,7 @@ export class MidiSynth {
     const t0 = ctx.currentTime + 0.05;
     const master = ctx.createGain();
     master.gain.value = 0.18; // 总音量(避免和弦削顶)
-    master.connect(ctx.destination);
+    master.connect(audioOutput(ctx));
     this.master = master;
     // 用栈匹配 note-on / note-off
     const pending = new Map<number, { startGain: GainNode; osc: OscillatorNode; t: number }>();

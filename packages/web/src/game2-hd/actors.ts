@@ -1,11 +1,13 @@
 import type { ActorBase } from "../../../game2/src/ActorBase.ts";
 import { ActorType, FLIP_VERTICAL_BIT, MIRROR_FLAG, SEQUENCE_MASK } from "../../../game2/src/constants.ts";
 import { gait } from "../hd/gait.ts";
-import { facesLeft, flash, sprites, variant, type ActorArt as CommonArt, type Sprite } from "../hd/actor-art.ts";
+import { facesLeft, fitSprite, flash, sprites, variant, type ActorArt as CommonArt, type Sprite } from "../hd/actor-art.ts";
 
 export interface ActorArt extends CommonArt {
   navy: HTMLImageElement;
 }
+
+type ActorFrame = Pick<ActorBase, "typeId" | "spriteDef" | "actionCode" | "frameIndex" | "palette">;
 
 const poses = {
   ...sprites,
@@ -57,7 +59,8 @@ const groups: Partial<Record<number, Groups>> = {
     14: "kneel", 15: "raiseLow", 16: "releaseLow",
   },
   [ActorType.SentryGrunt]: {
-    0: "rush", 1: "rush", 2: "rush", 3: "rush", 4: "prone", 5: "kneel", 6: "sentry", 7: "sentry",
+    // 原组 4、5 为趴下和受伤跪倒。与站姿一样没有头盔，也没有继续平举手中道具。
+    0: "rush", 1: "rush", 2: "rush", 3: "rush", 4: "scoutDown", 5: "scoutHurt", 6: "sentry", 7: "sentry",
   },
   [ActorType.NavalOfficerNpc]: { 0: "officer" },
 };
@@ -68,25 +71,26 @@ function withProp(body: HTMLCanvasElement, cast: HTMLImageElement, up: boolean) 
   const ready = dressed.get(body);
   if (ready) return ready;
   const out = body.ownerDocument.createElement("canvas");
-  out.width = body.width;
-  out.height = body.height;
-  const c = out.getContext("2d")!;
+  // 向上举手时，拼入的道具伸出原图。扩大画布，避免为了腾出这段空间压扁士兵。
   const inset = up ? 56 : 0;
-  c.drawImage(body, 0, inset, out.width, out.height - inset);
+  out.width = body.width;
+  out.height = body.height + inset;
+  const c = out.getContext("2d")!;
+  c.drawImage(body, 0, inset);
   c.save();
   c.translate(up ? 141 : 107, up ? 0 : out.height);
   c.rotate((up ? -1 : 1) * Math.PI / 2);
   const span = up ? 85 : 104;
   c.drawImage(cast, 714, 974, 63, 34, -span, -17, span, 34);
   c.restore();
-  if (up) c.drawImage(body, 120, 1, 45, 35, 120, 57, 45, 29);
+  if (up) c.drawImage(body, 120, 1, 45, 35, 120, inset + 1, 45, 35);
   else c.drawImage(body, 66, 174, 40, 40, 66, 174, 40, 40);
   dressed.set(body, out);
   return out;
 }
 
 /** 只读当前帧原包拼图，不调 paint / drawCell，保留原游戏的闪烁、图层和动画时钟。 */
-export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: number, y: number, art: ActorArt): boolean {
+export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorFrame, x: number, y: number, art: ActorArt): boolean {
   const lookup = groups[actor.typeId];
   if (!lookup) return false;
   const def = actor.spriteDef;
@@ -150,7 +154,7 @@ export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: nu
     const result = gait(ctx, art, image, {
       body: poses[pose], role: hero ? "hero" : sentry ? "sentry" : "guard",
       phase: sentry ? id : id - 2, palette: green ? 2 : 0,
-      right, top, bottom, legsLeft: legLeft, legsRight: legRight,
+      left, right, top, bottom, legsLeft: legLeft, legsRight: legRight,
     });
     ctx.restore();
     return result;
@@ -159,30 +163,23 @@ export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: nu
     ? variant(image, poses[pose], green ? 2 : 0) : null;
   if (crop && (pose === "upward" || pose === "downward")) crop = withProp(crop, art.cast, pose === "upward");
 
-  // 蹲姿和敬礼时原画道具会伸出身体。将新图收进同一个框，避免拉宽头部。
-  if (pose === "kneel" || pose === "windup" || pose === "raise" || pose === "release") {
-    const maxWidth = Math.round((bottom - top) * sw / sh * 1.28);
-    const inset = Math.max(0, Math.floor((right - left - maxWidth) / 2));
-    left += inset;
-    right -= inset;
-  }
-  if (pose === "prone" || pose === "down") {
-    top = Math.max(top, bottom - Math.round((right - left) * sh / sw * 1.2));
-  }
-  const w = right - left, h = bottom - top;
+  // 组 42 的举手高度为 49，组 43、47 会下移一格。
+  const quarter = pose === "roll" ? id - 35 : 0;
+  const sourceHeight = crop?.height ?? sh;
+  const box = fitSprite(sw, sourceHeight, left, top, right, bottom, quarter, pose === "overhead" ? 49 : undefined);
+  const { width: w, height: h } = box;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(actor.actionCode & MIRROR_FLAG ? -1 : 1, actor.actionCode & FLIP_VERTICAL_BIT ? -1 : 1);
   ctx.save();
-  ctx.translate((left + right) / 2, (top + bottom) / 2);
+  ctx.translate(box.left + w / 2, box.top + h / 2);
   // 翻滚四帧的头巾依次在右下、左下、左上、右上。
-  const quarter = pose === "roll" ? id - 35 : 0;
   if (quarter) ctx.rotate(quarter * Math.PI / 2);
   if (pose === "roll") ctx.scale(1, -1);
   else if (facesLeft(pose) || pose === "dive" || (hero && (id === 28 || id === 29))) ctx.scale(-1, 1);
   ctx.imageSmoothingEnabled = true;
   const dw = quarter % 2 ? h : w, dh = quarter % 2 ? w : h;
-  ctx.drawImage(crop ?? image, crop ? 0 : sx, crop ? 0 : sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+  ctx.drawImage(crop ?? image, crop ? 0 : sx, crop ? 0 : sy, sw, sourceHeight, -dw / 2, -dh / 2, dw, dh);
   ctx.restore();
 
   // 附加模块不计入人物体型，且仅在原包实际出现的帧绘制。
@@ -198,18 +195,18 @@ export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: nu
   }
   if (spark) {
     if (pose === "dive") {
-      ctx.translate(right - 1, bottom - 1);
+      ctx.translate(box.right - 1, bottom - 1);
       ctx.rotate(Math.PI / 4);
-      flash(ctx, 0, 0, Math.hypot(sparkX - right, sparkY - bottom));
+      flash(ctx, 0, 0, Math.hypot(sparkX - box.right, sparkY - bottom));
     } else if (pose === "overhead" || pose === "upward" || pose === "downward") {
       const up = pose !== "downward";
       const axis = pose === "overhead" ? 0.75 : up ? 0.85 : 0.5;
-      ctx.translate(left + w * axis, up ? top : bottom);
+      ctx.translate(box.left + w * axis, up ? box.top : bottom);
       ctx.rotate((up ? -1 : 1) * Math.PI / 2);
-      flash(ctx, 0, 0, up ? top - sparkY : sparkY - bottom);
+      flash(ctx, 0, 0, up ? box.top - sparkY : sparkY - bottom);
     } else {
-      const line = pose === "crouch" ? 0.41 : pose === "kneel" ? 0.29 : hero ? 0.36 : 0.34;
-      flash(ctx, right, top + h * line, sparkX - right);
+      const line = pose === "crouch" ? 0.39 : pose === "kneel" ? 0.27 : hero ? 0.35 : 0.33;
+      flash(ctx, box.right, box.top + h * line, sparkX - box.right);
     }
   }
   ctx.restore();

@@ -21,7 +21,29 @@ const built = Array.isArray(output) ? output[0] : output;
 if (!("output" in built)) throw new Error("按键测试需要单次构建");
 const files = new Map(built.output.map(item => [base + item.fileName, item]));
 
+declare global {
+  interface Window {
+    audioState: () => { gains: number[]; inputs: number };
+  }
+}
+
 async function boot(page: Page, game: 1 | 2) {
+  // 在游戏创建音轨之前观察真实音频连接，避免只测按钮文字而漏掉绕过静音的声道。
+  await page.addInitScript(() => {
+    const finals: GainNode[] = [];
+    let inputs = 0;
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+      const result = Reflect.apply(connect, this, args);
+      const destination = args[0];
+      if (destination === this.context.destination) {
+        if (!(this instanceof GainNode)) throw new Error("有声道绕过网页总音量");
+        finals.push(this);
+      } else if (destination === finals[0]) inputs++;
+      return result;
+    };
+    window.audioState = () => ({ gains: finals.map(node => node.gain.value), inputs });
+  });
   await page.route("**/*", async route => {
     const path = new URL(route.request().url()).pathname;
     const file = files.get(path === base ? base + "index.html" : path);
@@ -114,6 +136,29 @@ async function start(page: Page, game: 1 | 2) {
 
 type Driver = Awaited<ReturnType<typeof start>>;
 
+async function checkSound(page: Page, enabled: boolean) {
+  const toggle = page.getByRole("button", { name: "网页声音", pressed: enabled });
+  assert.ok(await toggle.isVisible());
+  const { gains, inputs } = await page.evaluate(() => window.audioState());
+  assert.deepEqual(gains, [Number(enabled)], "应只经一个总音量节点输出");
+  return inputs;
+}
+
+async function testSound({ page, game, check }: Driver) {
+  const inputs = await checkSound(page, false);
+  assert.ok(inputs > 0, "游戏已走过音乐或音效触发点，仍须保持静音");
+  const toggle = page.getByRole("button", { name: "网页声音" });
+  const before = await page.evaluate(() => window.controls());
+  await toggle.click();
+  await checkSound(page, true);
+  await toggle.press("Space");
+  await checkSound(page, false);
+  await toggle.press("Enter");
+  await checkSound(page, true);
+  await check("网页声音不改变游戏按键、状态或存档", before);
+  console.log(`游戏${game} 网页声音通过，${inputs} 次声道连接，静音、点击与键盘切换无串键`);
+}
+
 async function testKeyboard(driver: Driver) {
   const { page, game, first, interval, primary, paused, check, checkScreen, advance, checkBoundary, key, tap } = driver;
   // 按键帧从 1 起算，按住一帧后再松开，保留二代在 paint 内消费输入的时序。
@@ -205,6 +250,7 @@ async function testReload(driver: Driver) {
   assert.equal(await readStorage(), null, `游戏${game} 新页面应无存档`);
   await page.evaluate(([id, value]) => localStorage.setItem(id, value), [storageKey, seed]);
   await reload(seed);
+  await checkSound(page, false);
 
   // 一代从“选择任务”改选第四关。二代走“继续”回第二关，继续次数从 0 变 1。
   await down();
@@ -239,7 +285,9 @@ try {
   for (const game of [1, 2] as const) {
     const page = await browser.newPage();
     const driver = await start(page, game);
+    await checkSound(page, false);
     await testKeyboard(driver);
+    await testSound(driver);
     await testReload(driver);
     console.log(`游戏${game} 经典画面通过，菜单、开局、移动、暂停、恢复、读档 6 帧逐像素核对 3 倍放大`);
     await page.close();

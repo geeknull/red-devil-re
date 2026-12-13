@@ -4,47 +4,57 @@ import { PlayerActor } from "../../../game2/src/PlayerActor.ts";
 import { context, load, loadCast, protect, type OnFailure } from "../hd/view.ts";
 import { drawActor } from "./actors.ts";
 import { drawProp } from "./props.ts";
-import { drawTerrain } from "./terrain.ts";
+import { originalView } from "../hd/original.ts";
 import { drawVehicle } from "./vehicle.ts";
 
 /** 二代的可玩区只有 172 行，底部 32 行在战斗面板和任务对话之间切换。 */
 export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure): Promise<WorldView> {
   const panel = import.meta.env.BASE_URL + "deck/panel.js?v=2";
-  const [sea, cabin, harbor, navy, people, { drawPanel }] = await Promise.all([
-    load("game2-hd/sea.webp"), load("game2-hd/cabin.webp"), load("deck/harbor.png"),
+  const [navy, people, { drawPanel }] = await Promise.all([
     load("game2-hd/navy.webp"), loadCast(), import(/* @vite-ignore */ panel),
   ]);
-  const art = { sea, cabin, harbor, navy, ...people };
+  const art = { navy, ...people };
   const ctx = context(canvas);
+  const original = originalView(ctx, onFailure);
   let scene: number | undefined;
   const renderer: WorldView = {
-    terrain(game, map, source) {
-      // 简报会先画地图再盖上全文，切场时有原作黑幕，两者都沿用完整原屏。
+    story: original.layer,
+    illustration(spriteDef, x, y, actionCode, frameIndex) {
+      return drawActor(ctx, { typeId: 0, spriteDef, actionCode, frameIndex, palette: 0 }, x, y, art);
+    },
+    backdrop: original.frame,
+    dialogue() {
+      if (scene === undefined) return;
+      ctx.restore();
+      scene = undefined;
+      return original.layer;
+    },
+    terrain(game, _map, source) {
+      // 简报会先画地图再盖上全文，等底图完成后由 backdrop 接管。
       if (game.uiState !== UiState.InGame) return;
-      const state = game.scene.subState;
-      if (state === LevelSubState.TransitionOut || state === LevelSubState.TransitionIn) return;
-      scene = state;
+      scene = game.scene.subState;
+      if (scene === LevelSubState.TransitionOut || scene === LevelSubState.TransitionIn) return;
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, 176, 172);
       ctx.clip();
-      drawTerrain(ctx, map, source, art);
-      return ctx;
+      original.frame(source, 0, 0, 176, 172);
+      return original.layer;
     },
     actor(actor, x, y) {
-      return drawActor(ctx, actor, x, y, art) || drawProp(ctx, actor, x, y, sea) || drawVehicle(ctx, actor, x, y);
+      return drawActor(ctx, actor, x, y, art) || drawProp(ctx, actor, x, y) || drawVehicle(ctx, actor, x, y);
     },
     present(game, source) {
-      if (scene === undefined) {
-        ctx.drawImage(source, 0, 0);
+      if (scene === undefined) return;
+      const state = scene;
+      scene = undefined;
+      if (state === LevelSubState.TransitionOut || state === LevelSubState.TransitionIn) {
+        original.frame(source);
         return;
       }
       ctx.restore();
-      const state = scene;
-      scene = undefined;
-      if (state === LevelSubState.MissionDialog || state === LevelSubState.BossScript) {
-        // 原作逐字推进对话。直接保留文本、头像与页码，避免第二次排字推进剧情。
-        ctx.drawImage(source, 0, 170, 176, 34, 0, 170, 176, 34);
+      if (state === LevelSubState.BossScript) {
+        original.frame(source, 0, 170, 176, 34);
         return;
       }
       const weapon = game.player.currentWeaponIndex;
@@ -61,5 +71,9 @@ export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure
     },
   };
   const isolate = protect(onFailure);
-  return { terrain: isolate(renderer.terrain), actor: isolate(renderer.actor), present: isolate(renderer.present) };
+  return {
+    story: renderer.story, illustration: isolate(renderer.illustration),
+    backdrop: isolate(renderer.backdrop), dialogue: isolate(renderer.dialogue),
+    terrain: isolate(renderer.terrain), actor: isolate(renderer.actor), present: isolate(renderer.present),
+  };
 }
