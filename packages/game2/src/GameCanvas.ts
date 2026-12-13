@@ -442,7 +442,7 @@ export class GameCanvas extends Canvas {
     if (!this.loadComplete) return;
     this.subState = 0;
     this.uiState = UiState.InGame;
-    this.levelStartTime = Date.now(); // System.currentTimeMillis()
+    this.levelStartTime = this.gameTimeMs(); // System.currentTimeMillis()
   }
 
   // paint case 22 (UiState.MissionBrief)：渲染场景 + 展开边框动画；进度满则绘任务简报文本与关卡星标。
@@ -680,7 +680,7 @@ export class GameCanvas extends Canvas {
   showResult(bl: boolean): void {
     this.transitionProgress = 0;
     this.subState = 0;
-    this.elapsedSeconds = Date.now() - this.levelStartTime; // System.currentTimeMillis()
+    this.elapsedSeconds = this.gameTimeMs() - this.levelStartTime; // System.currentTimeMillis()
     this.elapsedSeconds = (this.elapsedSeconds / 1000) | 0; // long /= 1000L（截断除法）
     if (bl) {
       this.resultAnimFrame = 0;

@@ -10,7 +10,7 @@ import { Image, registerResource, registerImage, ResourceArchive, configureScree
 import { GameMIDlet as GameMIDlet1 } from "@red-devil/game1";
 import { GameMIDlet as GameMIDlet2, TileSheet as TileSheet2 } from "@red-devil/game2";
 import { GAME1_KEYMAP, GAME2_KEYMAP } from "./keymaps.ts";
-import type { OnFailure } from "./hd/view.ts";
+import { prepareDisplay } from "./display.ts";
 
 interface GameDef {
   title: string;
@@ -47,7 +47,7 @@ const GAMES: Record<string, GameDef> = {
       { keys: "Esc", label: "退出关卡 / 暂停时恢复" },
     ],
     async prepare(screen) {
-      const bind = await prepareDisplay(screen, "一代全 8 关", () => import("./game1-hd/index.ts"));
+      const bind = await prepareDisplay(screen, 1, SCALE, () => import("./game1-hd/index.ts"));
       return () => {
         const game = new GameMIDlet1();
         bind(game.screen);
@@ -75,7 +75,7 @@ const GAMES: Record<string, GameDef> = {
       { keys: "Esc", label: "返回 / 跳过过场" },
     ],
     async prepare(screen) {
-      const bind = await prepareDisplay(screen, "二代全 7 关", () => import("./game2-hd/index.ts"));
+      const bind = await prepareDisplay(screen, 2, SCALE, () => import("./game2-hd/index.ts"));
       return () => {
         const game = new GameMIDlet2();
         bind(game.canvas);
@@ -166,84 +166,6 @@ async function boot(): Promise<void> {
   configureScreen({ width: def.width, height: def.height, scale: SCALE, screen, keymap: def.keymap });
   const midlet = make();
   midlet.startApp();
-}
-
-async function prepareDisplay<View>(classic: HTMLCanvasElement, label: string, loadView: () => Promise<{
-  createView(canvas: HTMLCanvasElement, onFailure: OnFailure): Promise<View>;
-}>) {
-  const button = document.querySelector<HTMLButtonElement>("#hd-toggle")!;
-  const status = document.querySelector<HTMLElement>("#hd-status")!;
-  const hd = document.querySelector<HTMLCanvasElement>("#hd-screen")!;
-  const options = document.querySelector<HTMLElement>("#hd-options")!;
-  const height = classic.height / SCALE;
-  hd.height = height * 4;
-  let view: View | undefined;
-  let fallback: () => void;
-  const requested = new URLSearchParams(location.search).get("hd") === "1";
-  async function load() {
-    button.disabled = true;
-    button.textContent = "正在载入高清画面…";
-    try {
-      const { createView } = await loadView();
-      view = await createView(hd, error => {
-        console.warn("高清绘制中断，恢复经典画面", error);
-        view = undefined;
-        fallback();
-      });
-    } catch (error) {
-      console.warn("高清资源未就绪", error);
-    } finally {
-      button.disabled = false;
-    }
-  }
-  if (requested) await load();
-  return (game: { worldView?: View }) => {
-    function activate(enabled: boolean, failed = false) {
-      game.worldView = enabled ? view : undefined;
-      const active = Boolean(game.worldView);
-      if (active) {
-        // 切换当下先沿用已完成的这一帧。额外 repaint 会多执行一次游戏逻辑。
-        const ctx = hd.getContext("2d")!;
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(classic, 0, 0, 176, height);
-      }
-      hd.hidden = !active;
-      classic.hidden = active;
-      button.setAttribute("aria-pressed", String(active));
-      button.textContent = active ? "切回经典画面" : "开启高清画面";
-      status.textContent = active ? "关卡高清 · 菜单保留原画" :
-        failed ? "高清暂不可用，已保留经典画面。可重试。" : label + " · 可随时切换";
-      const url = new URL(location.href);
-      if (active) url.searchParams.set("hd", "1");
-      else url.searchParams.delete("hd");
-      if (url.href !== location.href) history.replaceState(history.state, "", url);
-      // 跳转到另一代也沿用当前选择，直接打开不带 hd 的链接仍是经典版。
-      document.querySelectorAll<HTMLAnchorElement>(".hint a").forEach(link => {
-        const target = new URL(link.href);
-        if (active) target.searchParams.set("hd", "1");
-        else target.searchParams.delete("hd");
-        link.href = target.href;
-      });
-    }
-    // 键盘聚焦按钮时，确认键只切画质，避免同时触发游戏内的确认。
-    const confirm = (e: KeyboardEvent) => {
-      if (e.code !== "Space" && e.code !== "Enter") return;
-      e.stopPropagation();
-      e.preventDefault();
-      if (e.type === "keyup") button.click();
-    };
-    button.addEventListener("keydown", confirm);
-    button.addEventListener("keyup", confirm);
-    button.onclick = async () => {
-      button.blur();
-      const enable = Boolean(hd.hidden);
-      if (enable && !view) await load();
-      activate(enable, enable && !view);
-    };
-    options.hidden = false;
-    fallback = () => activate(false, true);
-    activate(requested, requested && !view);
-  };
 }
 
 /** 在画布外渲染本游戏的按键对照表。 */

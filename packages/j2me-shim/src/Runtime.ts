@@ -30,6 +30,8 @@ export class Thread {
  *  使 Canvas 构造函数里调用 getWidth()/getHeight() 即可拿到真实分辨率（与真机 MIDP 一致）。 */
 let SCREEN: { width: number; height: number; scale: number; screen: HTMLCanvasElement } | null = null;
 let CURRENT: Canvas | null = null;
+const down = new Set<number>();
+const blocked = new Set<number>();
 
 /** 运行壳在创建 MIDlet 之前调用：设定屏幕分辨率/缩放，并接管键盘事件。 */
 export function configureScreen(cfg: ScreenConfig): void {
@@ -37,11 +39,17 @@ export function configureScreen(cfg: ScreenConfig): void {
   cfg.screen.width = cfg.width * cfg.scale;
   cfg.screen.height = cfg.height * cfg.scale;
   const keymap = cfg.keymap ?? DEFAULT_KEYMAP;
-  const down = new Set<number>();
   window.addEventListener("keydown", (e) => {
     const code = keymap[e.code];
     if (code === undefined || !CURRENT) return;
     e.preventDefault();
+    if (CURRENT.frameFrozen) {
+      blocked.add(code);
+      return;
+    }
+    // 定格时按住的键要重新按下才生效，忽略恢复后到达的自动连发。
+    if (e.repeat && blocked.has(code)) return;
+    blocked.delete(code);
     if (down.has(code)) CURRENT.keyRepeated(code);
     else {
       down.add(code);
@@ -52,6 +60,7 @@ export function configureScreen(cfg: ScreenConfig): void {
     const code = keymap[e.code];
     if (code === undefined || !CURRENT) return;
     e.preventDefault();
+    if (blocked.delete(code) || CURRENT.frameFrozen) return;
     down.delete(code);
     CURRENT.keyReleased(code);
   });
@@ -59,6 +68,36 @@ export function configureScreen(cfg: ScreenConfig): void {
 
 /** MIDP Canvas 抽象基类，游戏主类继承它。 */
 export abstract class Canvas {
+  private frozenAt?: number;
+  private frozenMs = 0;
+
+  get frameFrozen(): boolean {
+    return this.frozenAt !== undefined;
+  }
+
+  /** 定格保留已上屏的画面，不触发游戏的暂停菜单或额外 paint。 */
+  setFrameFrozen(frozen: boolean): void {
+    if (frozen === this.frameFrozen) return;
+    if (frozen) {
+      this.frozenAt = Date.now();
+      if (this === CURRENT) {
+        for (const code of down) {
+          this.keyReleased(code);
+          blocked.add(code);
+        }
+        down.clear();
+      }
+    } else {
+      this.frozenMs += Date.now() - this.frozenAt!;
+      this.frozenAt = undefined;
+    }
+  }
+
+  /** 关卡用时扣除网页定格，主循环仍用系统时间安排下一帧。 */
+  protected gameTimeMs(): number {
+    return (this.frozenAt ?? Date.now()) - this.frozenMs;
+  }
+
   private screenCtx: CanvasRenderingContext2D | null = null;
   private bufferCtx: CanvasRenderingContext2D | null = null;
   private buffer: any = null;
@@ -92,7 +131,7 @@ export abstract class Canvas {
 
   /** 触发一次绘制：游戏画面 → 离屏缓冲 → 缩放 blit 到屏幕。 */
   repaint(): void {
-    if (!this.bufferCtx || !this.screenCtx) return;
+    if (this.frameFrozen || !this.bufferCtx || !this.screenCtx) return;
     const g = new Graphics(this.bufferCtx, this._width, this._height);
     // Graphics.applyClip 用 restore/save 替换本帧的裁剪区。帧末释放这一层，
     // 让下一帧从整屏开始，同时保留缓冲区像素供局部重绘使用。

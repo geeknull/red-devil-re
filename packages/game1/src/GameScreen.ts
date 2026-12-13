@@ -351,7 +351,7 @@ export class GameScreen extends Canvas {
     }
     this.levelLoaded = false;
     this.killCount = 0;
-    this.levelStartMs = Date.now(); // System.currentTimeMillis()
+    this.levelStartMs = this.gameTimeMs(); // System.currentTimeMillis()
     if (this.hudImage == null) {
       this.hudImage = GameScreen.loadImageFromBin(3);
     }
@@ -646,7 +646,7 @@ export class GameScreen extends Canvas {
    */
   private paintMissionFailed(graphics: Graphics): void {
     if (this.stateTimer === 0) {
-      this.levelStartMs = Date.now() - this.levelStartMs; // System.currentTimeMillis() - D
+      this.levelStartMs = this.gameTimeMs() - this.levelStartMs; // System.currentTimeMillis() - D
       graphics.setColor(65280);
       graphics.drawString(
         "任务" + GameScreen.taskNumberChars.substring(GameScreen.instance.levelIndex, GameScreen.instance.levelIndex + 1) + "失败",
@@ -815,7 +815,7 @@ export class GameScreen extends Canvas {
     this.drawReturnHint(graphics);
     if (this.stateTimer === 0) {
       GameScreen.playSound(2, 1, 140);
-      this.levelStartMs = Date.now() - this.levelStartMs; // System.currentTimeMillis() - D
+      this.levelStartMs = this.gameTimeMs() - this.levelStartMs; // System.currentTimeMillis() - D
       graphics.setColor(65280);
       graphics.drawString(
         "任务" + GameScreen.taskNumberChars.substring(GameScreen.instance.levelIndex, GameScreen.instance.levelIndex + 1) + "完成",

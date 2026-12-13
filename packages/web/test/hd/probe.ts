@@ -68,7 +68,9 @@ async function playHD(scene: Scene, script: Script, samples: number[], capture: 
 declare global {
   interface Window {
     playHD: typeof playHD;
+    gameTime: () => number;
     sendFrames: (batch: string[]) => Promise<void>;
   }
 }
 window.playHD = playHD;
+window.gameTime = () => (GameScreen.instance ?? GameCanvas.instance)["gameTimeMs"]();

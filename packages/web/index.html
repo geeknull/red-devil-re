@@ -8,17 +8,24 @@
     <style>
       html, body { margin: 0; min-height: 100%; background: #111; color: #ccc; font-family: monospace; }
       #app { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
+      .masthead { text-align: center; }
+      .masthead h3 { margin: 16px 0 24px; }
       .stage { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; justify-content: center; }
       .stage canvas { max-width: calc(100vw - 36px); height: auto; border: 2px solid #333; background: #000; }
+      .screen-label, #compare-tools { display: none; }
       #screen { image-rendering: pixelated; }
       #hd-screen { width: min(704px, max(528px, calc((100dvh - 136px) * 11 / 13))); }
       #hd-options { border-top: 1px solid #383838; margin-top: 12px; padding-top: 12px; }
-      #hd-toggle {
-        cursor: pointer; font: inherit; width: 100%; padding: 9px; border: 1px solid #655537;
-        background: #272119; color: #ffda87; border-radius: 5px;
+      #modes { display: flex; gap: 6px; }
+      #modes button { flex: 1; }
+      button {
+        cursor: pointer; font: inherit; white-space: nowrap; padding: 9px; border: 1px solid #424242;
+        background: #212121; color: #ddd; border-radius: 5px;
       }
-      #hd-toggle:hover { border-color: #ffda87; }
-      #hd-toggle:disabled { cursor: progress; }
+      #app:not(.comparing) #hd-toggle, #freeze { background: #272119; color: #ffda87; border-color: #655537; }
+      button:hover { color: #fff; background: #333; }
+      button:focus-visible { outline: 2px solid #6cf; outline-offset: 1px; }
+      button:disabled { cursor: progress; opacity: .6; }
       #hd-status { color: #aaa; font-size: 12px; line-height: 1.6; margin-top: 7px; }
       #err { color: #f66; white-space: pre-wrap; max-width: 90vw; }
       .hint { font-size: 12px; color: #888; }
@@ -33,18 +40,63 @@
       .ctrl-keys { color: #ffd24d; white-space: nowrap; }
       .ctrl-label { color: #aaa; text-align: right; }
       .note { font-size: 11px; color: #666; margin-top: 10px; line-height: 1.5; }
+
+      /* 两屏等宽，窄屏也始终左经典、右高清。工具栏留在游戏画面外。 */
+      #app.comparing {
+        --gap: 14px;
+        --pair: min(100%, 1422px, max(760px, calc((100dvh - 156px) * 22 / 13 + var(--gap))));
+      }
+      .comparing .masthead, .comparing .stage { width: var(--pair); }
+      .comparing .masthead { display: flex; align-items: center; justify-content: space-between; }
+      .comparing h3 { font-size: 15px; margin: 0; }
+      .comparing .hint a { color: #aaa; }
+      .comparing .hint a[aria-current] { color: #ffda87; }
+      .comparing .stage { display: block; }
+      .comparing .screens { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px var(--gap); }
+      .comparing .screen-label { display: flex; gap: 8px; align-items: baseline; font-size: 14px; font-weight: bold; }
+      .screen-label span { font-weight: normal; color: #969696; font-size: 12px; }
+      .screen-label:last-of-type { color: #ffda87; }
+      .comparing #screen, .comparing #hd-screen { width: 100%; border: none; outline: 1px solid #393939; }
+      .comparing #controls { display: flex; flex-direction: column; max-width: none; background: none; border: 0; padding: 0; }
+      .comparing #hd-options { display: flex; align-items: center; gap: 12px; order: -1; margin: 0; padding: 12px 0; border: 0; }
+      .comparing #compare-tools { display: flex; order: -1; gap: 6px; }
+      .comparing #modes { order: 1; margin-left: auto; }
+      .comparing button { padding: 8px 12px; }
+      .comparing #hd-status { margin: 0; }
+      #freeze[aria-pressed="true"] { color: #211802; background: #ffda87; }
+      kbd { padding: 0 4px; margin-left: 4px; border: 1px solid currentColor; border-radius: 3px; }
+      .comparing #controls-panel { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 18px; padding: 10px 0; border-top: 1px solid #333; }
+      .comparing .ctrl-title, .comparing .note { display: none; }
+      .comparing .ctrl-row { padding: 2px 0; border: 0; gap: 6px; font-size: 12px; }
+      @media (max-width: 760px) {
+        #app.comparing { --gap: 8px; padding: 10px; }
+        .comparing .masthead { justify-content: center; }
+        .comparing h3 { display: none; }
+        .comparing #hd-options { flex-wrap: wrap; justify-content: center; gap: 8px; }
+        .comparing #modes { order: 0; margin: 0; }
+        .comparing #hd-status { width: 100%; text-align: center; }
+        .comparing button { padding: 9px 6px; font-size: 12px; }
+        .comparing #controls-panel { display: block; }
+        .comparing .ctrl-row { padding: 4px 0; }
+      }
     </style>
   </head>
   <body>
     <div id="app">
-      <h3>红魔特种兵 复刻版</h3>
-      <div class="hint">
-        <a href="?game=1">游戏1 红魔特种兵</a> · <a href="?game=2">游戏2 深海战舰</a>
-      </div>
+      <header class="masthead">
+        <h3>红魔特种兵 复刻版</h3>
+        <nav class="hint" aria-label="切换游戏">
+          <a href="?game=1">一代 · 红魔特种兵</a> · <a href="?game=2">二代 · 深海战舰</a>
+        </nav>
+      </header>
       <div class="stage">
         <!-- 首帧即给出尺寸（游戏1：176×208 × 3 倍），避免默认 300×150 到真实尺寸的跳变；boot() 再按 ?game 设回各自权威尺寸。 -->
-        <canvas id="screen" width="528" height="624"></canvas>
-        <canvas id="hd-screen" width="704" height="832" hidden></canvas>
+        <div class="screens">
+          <div class="screen-label">经典画面 <span id="classic-size"></span></div>
+          <div class="screen-label">高清画面 <span id="hd-size"></span></div>
+          <canvas id="screen" aria-label="经典画面" width="528" height="624"></canvas>
+          <canvas id="hd-screen" aria-label="高清画面" width="704" height="832" hidden></canvas>
+        </div>
         <div id="controls">
           <div id="controls-panel">
             <!-- 由 main.ts 按当前游戏动态填充 -->
@@ -54,7 +106,14 @@
             数字键 0-9 对应原手机键位。
           </div>
           <div id="hd-options" hidden>
-            <button id="hd-toggle" type="button" aria-pressed="false">开启高清画面</button>
+            <div id="modes">
+              <button id="hd-toggle" type="button" aria-pressed="false">开启高清画面</button>
+              <button id="compare-toggle" type="button" aria-pressed="false">左右对比</button>
+            </div>
+            <div id="compare-tools">
+              <button id="freeze" type="button" aria-pressed="false" aria-keyshortcuts="F"><span>定格</span> <kbd>F</kbd></button>
+              <button id="save-pair" type="button">保存对比图</button>
+            </div>
             <div id="hd-status" role="status"></div>
           </div>
         </div>

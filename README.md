@@ -6,6 +6,8 @@
 
 **[一代高清 · 全 8 关](https://geeknull.github.io/red-devil-re/?game=1&hd=1) · [二代高清 · 全 7 关](https://geeknull.github.io/red-devil-re/?game=2&hd=1)**　可在按键说明下方切换经典与高清画面，沿用同一局游戏和存档。[画面范围与验证](docs/04-验证方法-位级一致.md#一代高清实战)
 
+**[一代左右对比](https://geeknull.github.io/red-devil-re/?game=1&compare=1) · [二代左右对比](https://geeknull.github.io/red-devil-re/?game=2&compare=1)**　左边经典，右边高清，同一套按键控制两边。关卡中按 **F** 定格，点「保存对比图」下载带代数、关卡和帧号的 PNG，再按 **F** 继续。菜单和剧情沿用原画。也可以在单屏游戏中点「左右对比」。
+
 **[二代高清动作样片 · 甲板腾跃](https://geeknull.github.io/red-devil-re/deck/)**　同步查看原始 JAR 和高清像素稿，支持逐帧和慢放。样片只展示任务一的 14 帧。[取帧与验证方法](docs/04-验证方法-位级一致.md#甲板动作样片)
 
 <p align="center">

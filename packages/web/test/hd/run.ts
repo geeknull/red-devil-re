@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { build } from "vite";
@@ -25,10 +25,10 @@ const built = Array.isArray(output) ? output[0] : output;
 if (!("output" in built)) throw new Error("高清测试需要单次构建");
 const files = new Map(built.output.map(item => [base + item.fileName, item]));
 
-type Mode = "classic" | "hd" | "retry";
+type Mode = "classic" | "hd" | "compare";
 type Game = 1 | 2;
 
-async function boot(page: Page, game: Game, mode: Mode) {
+async function boot(page: Page, game: Game, mode: Mode, retry: boolean) {
   page.setDefaultTimeout(15_000);
   const hdRequests: string[] = [];
   await page.route("**/*", async route => {
@@ -48,23 +48,69 @@ async function boot(page: Page, game: Game, mode: Mode) {
     }
     await route.fulfill({ status: 404 });
   });
-  if (mode === "retry") {
+  if (retry) {
     const missing = game === 1 ? "game1-hd/valley.webp" : "game2-hd/sea.webp";
     await page.route("**/" + missing, route => route.fulfill({ status: 404 }), { times: 1 });
   }
   const time = Date.UTC(2025, 0, 1);
   await page.clock.install({ time });
   await page.clock.pauseAt(time + 60_000);
-  await page.goto("http://127.0.0.1" + base + "?game=" + game + (mode === "classic" ? "" : "&hd=1"));
+  await page.goto("http://127.0.0.1" + base + "?game=" + game + (mode === "classic" ? "" : `&${mode}=1`));
   await page.locator("#controls-panel .ctrl-title, #err:not(:empty)").first().waitFor({ state: "attached" });
   assert.equal(await page.locator("#err").textContent(), "");
-  await page.locator(`#hd-toggle:enabled[aria-pressed="${mode === "hd"}"]`).waitFor();
+  await page.locator(`#hd-toggle:enabled[aria-pressed="${mode !== "classic" && !retry}"]`).waitFor();
   if (mode === "classic") assert.deepEqual(hdRequests, [], "经典入口不应预取高清素材");
   await page.evaluate(() => { window.controls = window.observeControls(); });
 }
 
-async function keyboard(page: Page, game: Game, retry: boolean) {
+async function checkLayout(page: Page) {
+  const desktop = page.viewportSize()!;
+  for (const viewport of [desktop, { width: 375, height: 812 }]) {
+    await page.setViewportSize(viewport);
+    const left = await page.locator("#screen").boundingBox();
+    const right = await page.locator("#hd-screen").boundingBox();
+    assert.ok(left && right && left.width > 0 && left.height > 0);
+    assert.ok(left.x >= 0 && left.x + left.width <= right.x && right.x + right.width <= viewport.width,
+      `${viewport.width}px 下应完整显示左经典、右高清`);
+    for (const key of ["y", "width", "height"] as const) {
+      assert.ok(Math.abs(left[key] - right[key]) < 1, `两屏的 ${key} 未对齐`);
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "页面横向溢出");
+  }
+  await page.setViewportSize(desktop);
+}
+
+async function checkDownload(page: Page, game: Game, frame: number) {
+  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#save-pair").press("Enter")]);
+  assert.equal(download.suggestedFilename(), `game${game}-level1-F${frame}-compare.png`);
+  const png = await readFile(await download.path());
+  // 从下载的 PNG 解码回像素，排除顶部说明和分隔线，整屏核对两侧确为同一时刻。
+  await page.evaluate(async data => {
+    const bitmap = await createImageBitmap(await (await fetch("data:image/png;base64," + data)).blob());
+    const pair = document.createElement("canvas");
+    pair.width = bitmap.width;
+    pair.height = bitmap.height;
+    const ctx = pair.getContext("2d")!;
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    for (const [selector, scale, offset] of [["#screen", 3, 0], ["#hd-screen", 4, pair.width - 704]] as const) {
+      const canvas = document.querySelector<HTMLCanvasElement>(selector)!;
+      const h = canvas.height / scale * 4;
+      const original = new Uint32Array(canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height).data.buffer);
+      const exported = new Uint32Array(ctx.getImageData(offset, pair.height - h, 704, h).data.buffer);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < 704; x++) {
+          const i = Math.floor(y * scale / 4) * canvas.width + Math.floor(x * scale / 4);
+          if (original[i] !== exported[y * 704 + x]) throw new Error(`${selector} 下载图在 (${x},${y}) 与定格画面不符`);
+        }
+      }
+    }
+  }, png.toString("base64"));
+}
+
+async function keyboard(page: Page, game: Game, mode: Mode, retry: boolean) {
   const toggle = page.locator("#hd-toggle");
+  const compare = page.locator("#compare-toggle");
   const classic = page.locator("#screen");
   const hd = page.locator("#hd-screen");
   const startX = game === 1 ? 40 : 194;
@@ -79,21 +125,24 @@ async function keyboard(page: Page, game: Game, retry: boolean) {
     await advance(count);
     await page.keyboard.up(key);
   }
-  async function check(x: number, active: boolean, state = 10) {
+  async function check(x: number, display: Mode, state = 10) {
     const actual = await page.evaluate(() => {
       window.checkClassicScreen();
       return window.controls();
     });
     assert.partialDeepStrictEqual(actual, { frames, state, level: 0, x });
-    assert.equal(await classic.isVisible(), !active);
-    assert.equal(await hd.isVisible(), active);
-    assert.equal(await toggle.getAttribute("aria-pressed"), String(active));
-    const params = new URL(page.url()).searchParams;
-    assert.equal(params.get("game"), String(game));
-    assert.equal(params.get("hd"), active ? "1" : null);
-    const links = await page.locator(".hint a").evaluateAll(anchors =>
-      anchors.map(a => new URL((a as HTMLAnchorElement).href).searchParams.get("hd")));
-    assert.deepEqual(links, active ? ["1", "1"] : [null, null]);
+    assert.equal(await classic.isVisible(), display !== "hd");
+    assert.equal(await hd.isVisible(), display !== "classic");
+    assert.equal(await toggle.getAttribute("aria-pressed"), String(display !== "classic"));
+    assert.equal(await compare.getAttribute("aria-pressed"), String(display === "compare"));
+    const links = await page.locator(".hint a").evaluateAll(anchors => anchors.map(a => (a as HTMLAnchorElement).href));
+    assert.equal(links.length, 2);
+    assert.equal(new URL(page.url()).searchParams.get("game"), String(game));
+    for (const href of [page.url(), ...links]) {
+      const params = new URL(href).searchParams;
+      assert.equal(params.get("compare"), display === "compare" ? "1" : null);
+      if (display !== "compare") assert.equal(params.get("hd"), display === "hd" ? "1" : null);
+    }
     return actual.events;
   }
   if (retry) assert.match(await page.locator("#hd-status").textContent() ?? "", /重试/);
@@ -107,13 +156,17 @@ async function keyboard(page: Page, game: Game, retry: boolean) {
     await press("Escape");
   }
   await advance(game === 1 ? 109 : 10);
-  await check(startX, false);
-  await toggle.click();
-  await page.locator('#hd-toggle:enabled[aria-pressed="true"]').waitFor();
-  await check(startX, true);
+  const target = mode === "compare" ? "compare" : "hd";
+  async function enable() {
+    await page.locator(`#${target}-toggle`).click();
+    await page.locator(`#${target}-toggle:enabled[aria-pressed="true"]`).waitFor();
+    await check(startX, target);
+  }
+  await check(startX, retry ? "classic" : mode);
+  if (mode === "classic" || retry) await enable();
   if (retry) {
     await advance();
-    await check(startX, true);
+    await check(startX, target);
     await hd.evaluate((canvas: HTMLCanvasElement) => {
       const ctx = canvas.getContext("2d")!;
       const original = ctx.drawImage;
@@ -123,33 +176,82 @@ async function keyboard(page: Page, game: Game, retry: boolean) {
       };
     });
     await advance();
-    await check(startX, false);
-    await toggle.click();
-    await page.locator('#hd-toggle:enabled[aria-pressed="true"]').waitFor();
+    await check(startX, "classic");
+    await enable();
     await advance();
-    await check(startX, true);
-    console.log(`游戏${game} 高清资源或绘制失败时可继续经典版，重试后原地恢复高清`);
+    await check(startX, target);
+    console.log(`游戏${game} ${target} 资源或绘制失败时回退经典版，重试后原地恢复`);
     return;
   }
   const image = () => hd.evaluate((c: HTMLCanvasElement) => c.toDataURL());
   const before = await image();
+  const beforeClassic = await classic.evaluate((c: HTMLCanvasElement) => c.toDataURL());
   await press("ArrowRight", 6);
-  await check(startX + 40, true);
+  await check(startX + 40, target);
   assert.ok(await image() !== before, "移动后高清画面没有更新");
-  await toggle.press("Enter");
-  assert.deepEqual(await check(startX + 40, false), [], "回车切画质时不应触发游戏按键");
-  await advance();
+  assert.ok(await classic.evaluate((c: HTMLCanvasElement) => c.toDataURL()) !== beforeClassic, "移动后经典画面没有更新");
   const stopped = startX + 48;
-  await check(stopped, false);
-  await toggle.press("Space");
-  assert.deepEqual(await check(stopped, true), [], "空格切画质时不应触发游戏按键");
+  if (mode === "compare") {
+    await checkLayout(page);
+    const frozen = await image();
+    const gameTime = () => page.evaluate(() => window.gameTime());
+    const start = await gameTime();
+    await page.keyboard.down("ArrowRight");
+    await page.keyboard.press("KeyF");
+    const freeze = page.locator("#freeze");
+    assert.equal(await freeze.getAttribute("aria-pressed"), "true");
+    assert.match(await page.locator("#hd-status").innerText(), new RegExp("第 1 关 · F" + (frames - 1) + "$"));
+    const code = game === 1 ? 5 : 54;
+    assert.deepEqual(await check(startX + 40, "compare"), [`keyPressed(${code})`, `keyReleased(${code})`]);
+    await page.keyboard.press("KeyP");
+    await page.keyboard.press("Enter");
+    await page.clock.runFor(300 * interval);
+    await checkDownload(page, game, frames - 1);
+    assert.ok(await image() === frozen, "定格期间高清画面被覆盖");
+    assert.equal(await gameTime(), start);
+    await freeze.press("Space");
+    await page.keyboard.down("ArrowRight"); // 仍未松开的连发不能重新启动移动
+    await page.keyboard.up("ArrowRight");
+    assert.deepEqual(await check(startX + 40, "compare"), [], "定格期间的按键泄漏到游戏");
+    await advance();
+    assert.equal(await gameTime(), start + interval);
+    await check(stopped, "compare");
+    await press("KeyP");
+    await check(stopped, "compare", game === 1 ? 13 : 4);
+    await press(game === 1 ? "Escape" : "Space");
+    await check(stopped, "compare");
+    await freeze.click();
+    await compare.click();
+    await advance();
+    await check(stopped, "classic");
+    console.log(`游戏${game} 双屏移动、布局、定格计时、按键恢复和对比图逐像素核对通过`);
+    return;
+  }
+  // 这一帧已画好高清人物。只改变布局时，不能用放大的经典画面覆盖高清画布。
+  const rendered = await image();
+  await compare.press("Enter");
+  assert.deepEqual(await check(startX + 40, "compare"), [], "回车开启对比时不应触发游戏按键");
+  assert.ok(await image() === rendered, "高清切到对比时改变了当前帧");
+  await compare.press("Space");
+  assert.deepEqual(await check(startX + 40, "hd"), [], "空格退出对比时不应触发游戏按键");
+  assert.ok(await image() === rendered, "对比切回高清时改变了当前帧");
+  await toggle.press("Enter");
+  assert.deepEqual(await check(startX + 40, "classic"), [], "回车切画质时不应触发游戏按键");
   await advance();
-  await check(stopped, true);
+  await check(stopped, "classic");
+  await compare.click();
+  await check(stopped, "compare");
+  await compare.click();
+  await check(stopped, "classic");
+  await toggle.press("Space");
+  assert.deepEqual(await check(stopped, "hd"), [], "空格切画质时不应触发游戏按键");
+  await advance();
+  await check(stopped, "hd");
   await press("KeyP");
-  await check(stopped, true, game === 1 ? 13 : 4);
+  await check(stopped, "hd", game === 1 ? 13 : 4);
   await press(game === 1 ? "Escape" : "Space");
-  await check(stopped, true);
-  console.log(`游戏${game} 首关实键移动与经典、高清切换通过，未重开或重复推进`);
+  await check(stopped, "hd");
+  console.log(`游戏${game} 首关实键移动与经典、高清、对比切换通过，未重开或重复推进`);
 }
 
 async function campaign(page: Page, game: Game, samples: number[]) {
@@ -179,13 +281,15 @@ async function campaign(page: Page, game: Game, samples: number[]) {
 export async function runHD(game: Game, samples: number[]) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   try {
-    for (const mode of ["classic", "retry", "hd"] as const) {
+    for (const [mode, retry] of [
+      ["classic", false], ["hd", true], ["compare", false], ["compare", true], ["hd", false],
+    ] as const) {
       const page = await browser.newPage({ viewport: { width: 1280, height: 1024 } });
       const errors: string[] = [];
       page.on("pageerror", e => errors.push(e.stack ?? e.message));
-      await boot(page, game, mode);
-      if (mode === "hd") await campaign(page, game, samples);
-      else await keyboard(page, game, mode === "retry");
+      await boot(page, game, mode, retry);
+      if (mode === "hd" && !retry) await campaign(page, game, samples);
+      else await keyboard(page, game, mode, retry);
       assert.deepEqual(errors, []);
       assert.equal(await page.locator("#err").textContent(), "");
       await page.close();
