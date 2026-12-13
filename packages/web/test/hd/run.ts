@@ -193,6 +193,14 @@ async function keyboard(page: Page, game: Game, mode: Mode, retry: boolean) {
   const stopped = startX + 48;
   if (mode === "compare") {
     await checkLayout(page);
+    const dir = process.env.HD_CAPTURE_DIR;
+    const sheets = await page.evaluate(game => window.contact(game), game);
+    if (dir) {
+      await mkdir(dir, { recursive: true });
+      for (const [i, png] of sheets.entries()) {
+        await writeFile(join(dir, `game${game}-poses-${i + 1}.png`), Buffer.from(png.split(",")[1], "base64"));
+      }
+    }
     const frozen = await image();
     const gameTime = () => page.evaluate(() => window.gameTime());
     const start = await gameTime();
@@ -267,6 +275,10 @@ async function campaign(page: Page, game: Game, samples: number[]) {
     { scene, script, samples, capture: !!dir });
   verifyStates(scene, script, trace);
   verifier.finish();
+  assert.deepEqual(trace.hero, game === 1
+    ? { calls: 5702, groups: 41, fallback: 0 }
+    : { calls: 5560, groups: 49, fallback: 0 });
+  console.log(`游戏${game} 连续通关实际出现主角 ${trace.hero.groups} 组，${trace.hero.calls} 次绘制均使用高清素材`);
   assert.equal(trace.levels, game === 1 ? 8 : 7);
   if (dir) {
     await mkdir(dir, { recursive: true });

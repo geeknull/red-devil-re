@@ -8,10 +8,12 @@ export async function load(path: string) {
 }
 
 export async function loadCast() {
-  const [cast, turns, extra, motion] = await Promise.all([
-    load("deck/cast.png"), load("deck/turns.png"), load("game1-hd/extra.webp"), load("game1-hd/motion.webp"),
+  const [cast, turns, action, stance, low, legs, events, guards, scout, reactions] = await Promise.all([
+    load("deck/cast.png"), load("deck/turns.png"), load("game1-hd/action.webp"), load("game1-hd/stance.webp"),
+    load("game1-hd/low.webp"), load("game1-hd/legs.webp"), load("game1-hd/events.webp"),
+    load("game1-hd/guards.webp"), load("game1-hd/scout.webp"), load("game1-hd/reactions.webp"),
   ]);
-  return { cast, turns, extra, motion };
+  return { cast, turns, action, stance, low, legs, events, guards, scout, reactions };
 }
 
 export function context(canvas: HTMLCanvasElement) {

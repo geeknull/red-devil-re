@@ -22,27 +22,19 @@ function bolt(c: Ctx, x: number, y: number) {
   box(c, "#fff0c5", x, y, 1, 0.5);
 }
 
-function supply(c: Ctx, pose: number) {
-  // 箱内三种补给沿用原作的琥珀色、蓝灰色、军绿色提示。
-  const [shine, mid, shade] = [
-    ["#fff4b2", "#eca030", "#98461a"],
-    ["#deecff", "#8ba8ca", "#435373"],
-    ["#d3e6ca", "#80947a", "#374d3e"],
-  ][pose];
-  box(c, ink, 0, 0, 32, 26);
-  box(c, "#462f1d", 2, 2, 32, 4);
-  const heights = [[9, 14, 10, 8], [11, 7, 12, 16], [13, 22, 11, 8]][pose];
-  for (let i = 0; i < 4; i++) {
-    const x = 2 + 8 * i, y = 4 - heights[i];
-    box(c, ink, x, y + 2, 9, 10 - y);
-    box(c, ink, x + 2, y, 5, 2);
-    rim(c, x + 1, y + 3, 7, 6 - y, shine, mid, shade);
-    box(c, shine, x + 3, y + 1, 3, 2);
-    box(c, shade, x + 1, y + 5, 7, 2);
-    if (y < -4) box(c, shade, x + 5, y + 7, 2, -y - 3);
-    if (i === 3 && pose !== 1) box(c, "#dd4726", x + 2, y + 4, 4, 2);
+// 补给图集中 0 是透明，3 是外轮廓。保留各色的位置，细化金属、木纹和高光。
+const supplyColors = [
+  "", "#fff5cd", "#dc492c", ink, "#617c91", "#91afc4", "#314333", "#64775a",
+  "#9bac98", "#f5b43a", "#cf7b20", "#995128", "#864622", "#e0ded0",
+];
+
+/** 三种补给分别横搭、斜放、成簇摆放。按原拼帧叠到箱口，保留垂到正面的部分。 */
+function supply(c: Ctx, actor: ActorBase, pose: number) {
+  for (let j = 0; j < 6; j++) {
+    box(c, ink, j, j, 32, 24);
+    box(c, j < 2 ? "#ac6a31" : "#462f1d", j + 2, j + 1, 29, 1);
   }
-  box(c, ink, 4, 5, 34, 25);
+  box(c, ink, 6, 6, 32, 24);
   rim(c, 1, 5, 5, 20, "#9cbbc6", "#4c6476", "#243343");
   for (let i = 0; i < 5; i++) {
     rim(c, 7 + 6 * i, 11, 5, 12, "#edac4c", "#a46626", "#58351f");
@@ -51,6 +43,39 @@ function supply(c: Ctx, pose: number) {
   for (const y of [6, 23]) {
     rim(c, 5, y, 32, 5, "#c4d8de", "#698299", "#34475b");
     for (const x of [7, 33]) bolt(c, x, y + 1);
+  }
+
+  const def = actor.spriteDef, atlas = def["atlas"];
+  const item = def["poseModuleFrames"][pose][1];
+  const dx = def.poseModuleOffsetX[pose], dy = def.poseModuleOffsetY[pose];
+  c.translate((dx[1] - dx[0]) * 2, (dy[1] - dy[0]) * 2);
+  // 图块可能从半字节开始。只读原图集，不调用会覆盖共享像素缓冲的 drawSprite。
+  const width = atlas.widths[item], height = atlas.heights[item];
+  function at(x: number, y: number) {
+    if (x < 0 || y < 0 || x >= width || y >= height) return 0;
+    const row = (atlas["startRows"][item] + y) * atlas["bytesPerRow"];
+    const col = atlas["rowOffsets"][item] + x;
+    const byte = atlas["packedPixels"][row + (col >> 1)];
+    return (col & 1 ? byte : byte >> 4) & 15;
+  }
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const key = at(x, y);
+      if (!key) continue;
+      box(c, supplyColors[key], 2 * x, 2 * y, 2, 2);
+      const top = at(x, y - 1), right = at(x + 1, y), bottom = at(x, y + 1), left = at(x - 1, y);
+      if (key === 3) {
+        // 对角相邻的色块只延伸到内侧半格，留出外部透明区。
+        if (top === bottom || left === right) continue;
+        if (top && top === left) box(c, supplyColors[top], 2 * x, 2 * y, 1, 1);
+        if (top && top === right) box(c, supplyColors[top], 2 * x + 1, 2 * y, 1, 1);
+        if (bottom && bottom === left) box(c, supplyColors[bottom], 2 * x, 2 * y + 1, 1, 1);
+        if (bottom && bottom === right) box(c, supplyColors[bottom], 2 * x + 1, 2 * y + 1, 1, 1);
+      } else {
+        if (top !== key) box(c, "#ffffff52", 2 * x, 2 * y, 2, 0.5);
+        if (right !== key) box(c, "#0b131853", 2 * x + 1.5, 2 * y, 0.5, 2);
+      }
+    }
   }
 }
 
@@ -201,7 +226,7 @@ export function drawProp(ctx: Ctx, actor: ActorBase, x: number, y: number): bool
     for (let i = 0; i < dx.length; i++) crate(ctx, dx[i] * 2, dy[i] * 2);
   } else {
     ctx.translate(dx[0] * 2, dy[0] * 2);
-    if (type === ActorType.AmmoSupplyPickup) supply(ctx, pose);
+    if (type === ActorType.AmmoSupplyPickup) supply(ctx, actor, pose);
     else if (type === ActorType.ExplosiveBarrel) drum(ctx);
     else if (type === ActorType.LevelExitGate) radio(ctx, pose);
     else medical(ctx, type === ActorType.GatedTrigger);

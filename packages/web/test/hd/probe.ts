@@ -3,11 +3,14 @@ import { GameMIDlet as Game1 } from "@red-devil/game1";
 import { GameMIDlet as Game2 } from "@red-devil/game2";
 import { GameScreen } from "../../../game1/src/GameScreen.ts";
 import { GameCanvas } from "../../../game2/src/GameCanvas.ts";
+import { SEQUENCE_MASK as mask1 } from "../../../game1/src/constants.ts";
+import { SEQUENCE_MASK as mask2 } from "../../../game2/src/constants.ts";
 import "../controls/probe.ts";
 import { checkPanel } from "../game2-hd/panel.ts";
 import type { Scene } from "../pixels/cases.ts";
 import type { Script } from "../pixels/fixture.ts";
 import { play } from "../pixels/play.ts";
+import { contact } from "./contact.ts";
 
 // 排除底栏。在四个相邻且同色的原生像素中心之间取样，最近邻和双线性放大都会保持同色。
 function checkDetail(canvas: HTMLCanvasElement, native: CanvasRenderingContext2D, frame: number) {
@@ -29,6 +32,36 @@ function checkDetail(canvas: HTMLCanvasElement, native: CanvasRenderingContext2D
   return pixels;
 }
 
+// 画廊能发现漏图，实战还要确认渲染器确实接管了主角。只观察游戏已有的绘制调用。
+function observeHero(game: GameScreen | GameCanvas) {
+  const poses = new Set<number>();
+  let calls = 0, fallback = 0;
+  if ("state" in game) {
+    const view = game.worldView!, draw = view.actor;
+    view.actor = (actor, x, y) => {
+      const layer = draw(actor, x, y);
+      if (actor === game.player) {
+        calls++;
+        if (layer) fallback++; // 一代返回画布时由原包继续画部件。
+        poses.add(actor.spriteDef["sequencePoseIndices"][actor.frameIndex & mask1][actor.currentFrame]);
+      }
+      return layer;
+    };
+  } else {
+    const view = game.worldView!, draw = view.actor;
+    view.actor = (actor, x, y) => {
+      const replaced = draw(actor, x, y);
+      if (actor === game.player) {
+        calls++;
+        if (!replaced) fallback++;
+        poses.add(actor.spriteDef["actionFrameGroups"][actor.actionCode & mask2][actor.frameIndex]);
+      }
+      return replaced;
+    };
+  }
+  return () => ({ calls, fallback, groups: poses.size });
+}
+
 async function playHD(scene: Scene, script: Script, samples: number[], capture: boolean) {
   const game = scene.game === 1 ? GameScreen.instance : GameCanvas.instance;
   const native = game["bufferCtx"]!;
@@ -38,6 +71,7 @@ async function playHD(scene: Scene, script: Script, samples: number[], capture: 
   if (counter !== 0 || localStorage.getItem(key) !== null) throw new Error("须从空存档和首帧开始");
   const midlet = scene.game === 1 ? Game1 : Game2;
   midlet.random.setSeed(script.seed);
+  const hero = observeHero(game);
   let levels = 0;
   let first: Uint32Array | undefined;
   const captures: Record<string, string> = {};
@@ -62,15 +96,17 @@ async function playHD(scene: Scene, script: Script, samples: number[], capture: 
       levels++;
     }
   });
-  return { ...trace, captures, levels };
+  return { ...trace, captures, levels, hero: hero() };
 }
 
 declare global {
   interface Window {
+    contact: typeof contact;
     playHD: typeof playHD;
     gameTime: () => number;
     sendFrames: (batch: string[]) => Promise<void>;
   }
 }
 window.playHD = playHD;
+window.contact = contact;
 window.gameTime = () => (GameScreen.instance ?? GameCanvas.instance)["gameTimeMs"]();

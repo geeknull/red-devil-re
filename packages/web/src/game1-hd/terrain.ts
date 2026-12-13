@@ -1,5 +1,6 @@
 import { getCachedImage, getResourceAsStream, ResourceArchive, type Image } from "@red-devil/j2me-shim";
 import type { GameScreen } from "../../../game1/src/GameScreen.ts";
+import { ActorType } from "../../../game1/src/constants.ts";
 
 export interface TerrainArt {
   valley: HTMLImageElement;
@@ -102,6 +103,57 @@ function valleyLayer(cols: number, rows: number, tiles: Uint8Array, cave: HTMLIm
   return c.canvas;
 }
 
+// 第 34 块既是普通的暗岩，也是山洞的深处。用 s.bin 的入口和落点限定洞口，
+// 不根据裸岩颜色猜位置。洞内暗部给原作的闪烁箭头和角色留出辨识空间。
+function caveMouth(seed: number) {
+  const c = surface(192, 256), rand = brushes(seed);
+  const edge = [0, 248, 14, 190, 5, 151, 15, 86, 32, 57, 42, 25, 89, 6,
+    148, 21, 164, 53, 188, 85, 183, 151, 191, 188, 185, 249];
+  facet(c, "#0b1c21", ...edge);
+  facet(c, "#040e13", 24, 232, 32, 173, 24, 116, 47, 66, 70, 43,
+    121, 38, 148, 58, 165, 108, 161, 153, 170, 228);
+  facet(c, "#01070b", 41, 222, 52, 165, 40, 142, 69, 81, 106, 64, 137, 110, 144, 191, 157, 226);
+  // 岩片沿着不规则洞缘向内收，亮边只留在迎光面。
+  for (let i = 0; i < edge.length - 2; i += 2) {
+    const x = edge[i], y = edge[i + 1], u = edge[i + 2], v = edge[i + 3];
+    const a = x + Math.round((95 - x) * (0.19 + rand(12) / 100));
+    const b = y + Math.round((138 - y) * 0.16);
+    facet(c, "#29434a", x, y, u, v, a, b + 9);
+    facet(c, "#182e36", x, y, a, b, a - 2, b + 19);
+    if (i < 16) facet(c, "#476064", x, y, u, v, x + 6, y + 4);
+    if (y < 94) {
+      for (let k = 0; k < 22; k++) {
+        const mx = x + rand(24) - 12, my = y + rand(11) - 5;
+        box(c, ["#294531", "#486b3d", "#70904e"][rand(3)], mx, my, 3 + rand(7), 2 + rand(4));
+      }
+    }
+  }
+  facet(c, "#162f31", 0, 248, 39, 216, 151, 216, 192, 248, 192, 256, 0, 256);
+  for (let i = 0; i < 80; i++) {
+    const y = 220 + rand(34), pad = 255 - y;
+    box(c, ["#0c2124", "#254241", "#3d5546"][rand(3)], pad + rand(180 - 2 * pad), y, 3 + rand(18), 1 + rand(3));
+  }
+  return c.canvas;
+}
+
+type Detail = { left: number; top: number; tile: HTMLCanvasElement };
+
+function caves(screen: GameScreen): Detail[] {
+  const loader = screen.levelLoader;
+  const list: Detail[] = [];
+  // 入口图标的锚点在地面上方 38～40 像素，出口参数则直接指向地面格。
+  function add(x: number, floor: number) {
+    list.push({ left: x - 24, top: floor - 64, tile: caveMouth(x + floor) });
+  }
+  loader.actorTypeId.forEach((type, i) => {
+    if (type !== ActorType.GrabAnchorZone) return;
+    add(loader.actorSpawnX[i], (Math.floor(loader.actorSpawnY[i] / TILE) + 3) * TILE);
+    const [x, y] = loader.actorExtraData[i]!;
+    add(x * TILE, y * TILE);
+  });
+  return list;
+}
+
 // 下面全用 4× 实像素。局部 y=0 始终是该行的落脚线，草尖可在其上。
 function crag(c: Ctx, rand: Random) {
   box(c, "#112328", 0, 0, 64, 36);
@@ -173,6 +225,96 @@ function rivet(c: Ctx, x: number, y: number) {
   box(c, "#b2b697", x + 1, y, 3, 1);
 }
 
+// 工厂开门为 9/44，关门为 40/42。门缝与边框跟着地图走，箭头仍由原演员自己绘制。
+function hatch(open: boolean, wide: boolean) {
+  const w = wide ? 48 * 4 : 32 * 4, h = wide ? 80 * 4 : 64 * 4;
+  const c = surface(w + 32, h);
+  box(c, "#101b1b", 0, 0, w + 32, h);
+  box(c, "#060e0c", 16, 12, w, h - 24);
+  if (open) {
+    facet(c, "#15231f", 16, 8, 27, 21, 27, h - 34, 16, h - 16);
+    facet(c, "#244038", w + 16, 8, w + 5, 19, w + 5, h - 39, w + 16, h - 19);
+    for (let i = 0; i < 4; i++) box(c, "#26332d", 28 - i * 4, h - 43 + i * 8, w - 24 + i * 8, 3);
+  } else {
+    for (let y = 16; y < h - 14; y += 32) {
+      box(c, "#29372f", 16, y, w, 30);
+      box(c, "#3b4838", 16, y, w, 17);
+      box(c, "#5a6345", 16, y, w, 2);
+      box(c, "#18291f", 26, y + 9, w - 20, 3);
+    }
+  }
+  // 门框磨损与门板深浅固定在世界坐标，不随镜头闪烁。
+  const rand = brushes(w + h);
+  for (let i = 0; i < w * 5; i++) {
+    const x = rand(w + 32), y = rand(h);
+    if (!open || x < 16 || x > w + 16) box(c, i % 2 ? "#8f956431" : "#111b1b44", x, y, 2 + rand(8), 2);
+  }
+  for (const x of [0, w + 16]) {
+    box(c, "#374136", x + 1, 1, 14, h - 2);
+    box(c, "#6c7956", x + 2, 4, 3, h - 8);
+    for (let y = 20; y < h; y += 44) rivet(c, x + 6, y);
+    for (let y = 32; y < h - 18; y += 44) {
+      box(c, "#1c2623", x + 4, y, 9, 23);
+      box(c, "#4b563d", x + 5, y + 1, 7, 20);
+    }
+  }
+  box(c, "#5b664e", 1, 1, w + 30, 13);
+  box(c, "#87916c", 2, 2, w + 28, 2);
+  for (let x = 6; x < w + 30; x += 20) {
+    if (x < 25 || x > w) rivet(c, x, 6);
+    else facet(c, "#313a2d", x, 13, x + 8, 5, x + 16, 5, x + 8, 13);
+  }
+  box(c, "#424e3b", 0, h - 11, w + 32, 11);
+  box(c, "#697351", 1, h - 11, w + 30, 2);
+  return c.canvas;
+}
+
+function warningSign() {
+  const c = surface(128, 128);
+  box(c, "#181915", 15, 19, 98, 91);
+  box(c, "#71261e", 17, 21, 94, 86);
+  box(c, "#431c19", 21, 25, 86, 78);
+  for (const x of [20, 102]) for (const y of [24, 97]) rivet(c, x, y);
+  for (const flip of [false, true]) {
+    c.save();
+    if (flip) { c.translate(128, 0); c.scale(-1, 1); }
+    facet(c, "#988462", 35, 68, 40, 63, 94, 89, 91, 94);
+    c.restore();
+  }
+  facet(c, "#b6aa85", 44, 55, 48, 41, 56, 36, 72, 36, 81, 43, 84, 56, 78, 66, 73, 68,
+    73, 77, 55, 77, 55, 68, 47, 65);
+  for (const x of [50, 67]) box(c, "#251e1a", x, 51, 11, 9);
+  facet(c, "#34231c", 59, 66, 64, 59, 68, 66);
+  return c.canvas;
+}
+
+function factory(cols: number, tiles: Uint8Array): Detail[] {
+  const list: Detail[] = [], sign = warningSign();
+  const panel = surface(64, 64);
+  box(panel, "#151b18", 16, 3, 36, 58);
+  box(panel, "#685335", 18, 4, 31, 54);
+  box(panel, "#382822", 21, 8, 25, 45);
+  box(panel, "#802c22", 22, 13, 22, 16);
+  box(panel, "#b24629", 23, 14, 18, 4);
+  for (const y of [36, 42, 48]) box(panel, "#191b19", 24, y, 17, 3);
+  const standard = [hatch(false, false), hatch(true, false)], wide = hatch(false, true);
+  tiles.forEach((id, i) => {
+    const x = i % cols * TILE, y = Math.floor(i / cols) * TILE;
+    if (id === 45) list.push({ left: x, top: y, tile: panel.canvas });
+    if (id === 21 && tiles[i + 1] === 39 && tiles[i + cols] === 17 && tiles[i + cols + 1] === 18) {
+      list.push({ left: x, top: y, tile: sign });
+    }
+    if (tiles[i - cols] === id) return;
+    const open = id === 9 && tiles[i + 1] === 44;
+    if (open || id === 40 && tiles[i + 1] === 42) {
+      list.push({ left: x - 4, top: y, tile: standard[Number(open)] });
+    } else if (id === 40 && tiles[i + 1] === 40 && tiles[i + 2] === 9) {
+      list.push({ left: x - 4, top: y, tile: wide });
+    }
+  });
+  return list;
+}
+
 function girder(c: Ctx, rand: Random) {
   box(c, "#122025", 0, 0, 64, 64);
   box(c, "#566650", 0, 0, 64, 26);
@@ -215,6 +357,43 @@ function pipe(c: Ctx, rand: Random, kind: "pipe" | "cap" | "post") {
     rivet(c, 7, y + 4);
     rivet(c, 47, y + 4);
   }
+}
+
+// 第四、五关的天空与残墙共用图块。按原图中的紫色 (#311042) 裁出断墙轮廓，
+// 红色地平线固定在铁丝网一行，避免背景视差让砖墙压住天空。
+function dusk(id: number, row: number, horizon: number) {
+  const c = surface(64, 64);
+  if ([13, 14, 15, 19, 20].includes(id)) {
+    const src = getCachedImage<Image>("/res/image.bin", 5).source();
+    c.drawImage(src, id % 8 * TILE, Math.floor(id / 8) * TILE, TILE, TILE, 0, 0, 64, 64);
+    const pixels = c.getImageData(0, 0, 64, 64), p = pixels.data;
+    for (let i = 0; i < p.length; i += 4) {
+      if (p[i] !== 49 || p[i + 1] !== 16 || p[i + 2] !== 66) p[i + 3] = 0;
+    }
+    c.putImageData(pixels, 0, 0);
+    c.globalCompositeOperation = "source-in";
+  }
+  const sky = c.createLinearGradient(0, -row * 64, 0, (horizon + 1 - row) * 64);
+  sky.addColorStop(0, "#291839");
+  sky.addColorStop(0.55, "#482143");
+  sky.addColorStop(0.78, "#6f2e43");
+  sky.addColorStop(1, "#be4835");
+  c.fillStyle = sky;
+  c.fillRect(0, 0, 64, 64);
+  c.globalCompositeOperation = "source-over";
+  if (id === 49) {
+    box(c, "#49223c80", 0, 14, 64, 5);
+    box(c, "#a3434166", 0, 53, 64, 2);
+  }
+  if (id === 10 || id === 34) {
+    const y = id === 10 ? 34 : 32;
+    for (let i = -21; i <= 21; i++) {
+      const radius = Math.round(Math.sqrt(441 - i * i));
+      box(c, id === 34 ? "#78435b" : i < 1 ? "#e3ac70" : "#bb6a46", 32 - radius, y + i, radius * 2, 1);
+    }
+  }
+  if (id === 2 || id === 10 || id === 24) rampart(c, brushes(id), id);
+  return c.canvas;
 }
 
 // 废墟上层的栏网和墙垛随地图卷动，用偏暗的色阶与可站立的亮边区分。
@@ -345,6 +524,7 @@ function terrain(screen: GameScreen, art: TerrainArt) {
   map.skip(2);
   const tiles = map.buf.subarray(map.position, map.position + cols * rows);
   const cliff = atlas === 0 ? valleyLayer(cols, rows, tiles, art.cave) : null;
+  const details = atlas === 0 ? caves(screen) : atlas === 2 ? factory(cols, tiles) : [];
   const overlap = screen.levelIndex === 4 ? wallOverlap(art.rock) : null;
   const cache = new Map<string, HTMLCanvasElement>();
   const underParapet = new Set<number>();
@@ -353,9 +533,14 @@ function terrain(screen: GameScreen, art: TerrainArt) {
     let kind = part(atlas, id, screen.tileMap.queryColumnTileAt(x, y, false));
     if (!kind) {
       if (atlas !== 1) return;
+      if ([2, 10, 13, 14, 15, 19, 20, 24, 34, 48, 49].includes(id)) {
+        const key = "sky" + id + "-" + y;
+        if (!cache.has(key)) cache.set(key, dusk(id, y, screen.levelIndex === 4 ? 4 : 6));
+        return { tile: cache.get(key)!, wall: false };
+      }
       if (id === 23 || id === 50) underParapet.add(x);
       else if (underParapet.has(x)) id = 52 + i % 4;
-      else if (id !== 2 && id !== 10 && id !== 24) return;
+      else return;
       const key = "ruin" + id;
       if (!cache.has(key)) {
         const c = surface(64, 64);
@@ -371,7 +556,7 @@ function terrain(screen: GameScreen, art: TerrainArt) {
     if (!cache.has(key)) cache.set(key, piece(atlas, kind, seed));
     return { tile: cache.get(key)!, wall: kind === "wall" };
   });
-  return { atlas, cols, rows, cliff, overlap, blocks };
+  return { atlas, cols, rows, cliff, overlap, blocks, details };
 }
 
 const layers = new WeakMap<GameScreen["tileMap"], ReturnType<typeof terrain>>();
@@ -406,6 +591,12 @@ export function drawTerrain(ctx: Ctx, screen: GameScreen, source: HTMLCanvasElem
     ctx.drawImage(atlas === 1 ? art.rock : art.steel, -40 * dx, screen.levelIndex === 7 ? -y : -40 * dy, 216, 216);
   }
   ctx.imageSmoothingEnabled = false;
+  for (const { left, top, tile } of stage.details) {
+    const w = tile.width / 4, h = tile.height / 4;
+    if (left + w > x && left < x + VIEW && top + h > y && top < y + VIEW) {
+      ctx.drawImage(tile, left - x, top - y, w, h);
+    }
+  }
   // 跟 TileMap.resolveTileIndex 一样按地图宽高回卷。任务五连续横移会
   // 越过末列，任务八震动画面会露出下一轮的头两行像素。
   for (let j = Math.max(0, y >> 4); j * TILE < y + VIEW + 4; j++) {

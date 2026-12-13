@@ -1,6 +1,7 @@
 import type { ActorBase } from "../../../game2/src/ActorBase.ts";
 import { ActorType, FLIP_VERTICAL_BIT, MIRROR_FLAG, SEQUENCE_MASK } from "../../../game2/src/constants.ts";
-import { flash, sprites, variant, type ActorArt as CommonArt, type Sprite } from "../hd/actor-art.ts";
+import { gait } from "../hd/gait.ts";
+import { facesLeft, flash, sprites, variant, type ActorArt as CommonArt, type Sprite } from "../hd/actor-art.ts";
 
 export interface ActorArt extends CommonArt {
   navy: HTMLImageElement;
@@ -26,34 +27,34 @@ type Groups = Partial<Record<number, Pose>>;
 // 以每个角色自己的 a.bin 拼帧组为键。例如甲板俯冲是动作 25 的组 39，
 // 同一个动作内还可能交替出现多个组，不能单凭动作号或逻辑状态选姿势。
 const player: Groups = {
-  0: "idle", 1: "idle", 2: "run", 3: "step", 4: "run", 5: "step",
-  6: "crouch", 7: "down", 8: "hit", 9: "step", 10: "idle",
-  11: "prepare", 12: "prepare", 13: "throw", 14: "crouch",
-  15: "crouch", 16: "jump", 17: "jump", 18: "prepare", 19: "prepare", 20: "throw",
+  0: "idle", 1: "idle", 2: "idle", 3: "idle", 4: "idle", 5: "idle",
+  6: "crouch", 7: "down", 8: "recoil", 9: "bring", 10: "idle",
+  11: "prepare", 12: "lift", 13: "toss", 14: "crouch",
+  15: "leap", 16: "knees", 17: "kick", 18: "prepareLow", 19: "liftLow", 20: "tossLow",
   21: "diagonal", 22: "diagonal", 23: "diagonal",
   24: "diagonalLow", 25: "diagonalLow", 26: "diagonalLow",
-  27: "climb", 28: "climb", 29: "climb", 30: "climb", 31: "jump",
-  32: "drawBack", 33: "punch", 34: "roll", 35: "roll", 36: "roll", 37: "roll",
+  27: "climb", 28: "pull", 29: "climb", 30: "pull", 31: "reach",
+  32: "bladeReady", 33: "bladeSweep", 34: "roll", 35: "roll", 36: "roll", 37: "roll",
   38: "tuck", 39: "dive", 40: "dive",
-  42: "overhead", 43: "overhead", 44: "reloadLow", 45: "idle", 46: "crouch", 47: "overhead",
+  42: "overhead", 43: "overhead", 44: "collapse", 45: "idle", 46: "crouch", 47: "overhead",
   48: "diagonal", 49: "diagonal", 50: "diagonal",
   51: "diagonalLow", 52: "diagonalLow", 53: "diagonalLow",
-  54: "back", 55: "salute", 56: "salute", 57: "jump",
+  54: "back", 55: "salute", 56: "wave", 57: "rest",
 };
 const infantry: Groups = {
-  0: "watch", 1: "watch", 2: "stride", 3: "walk", 4: "stride", 5: "walk",
-  6: "kneel", 7: "prone", 8: "stagger", 9: "stride", 17: "watch", 18: "release",
+  0: "watch", 1: "watch", 2: "watch", 3: "watch", 4: "watch", 5: "watch",
+  6: "kneel", 7: "prone", 8: "stagger", 9: "aim", 17: "brace", 18: "punch",
 };
 const groups: Partial<Record<number, Groups>> = {
   [ActorType.Player]: player,
   [ActorType.RiflemanGrunt]: {
-    ...infantry, 10: "watch", 11: "kneel", 12: "downward", 13: "downward",
+    ...infantry, 10: "watch", 11: "guardHurt", 12: "downward", 13: "downward",
     14: "upward", 15: "upward", 16: "kneel",
   },
-  [ActorType.VehicleGunner]: { 0: "crew", 1: "crew", 2: "prone", 3: "stagger", 5: "kneel" },
+  [ActorType.VehicleGunner]: { 0: "crew", 1: "crew", 2: "prone", 3: "stagger", 5: "guardHurt" },
   [ActorType.GrenadierGrunt]: {
-    ...infantry, 10: "windup", 11: "raise", 12: "release", 13: "kneel",
-    14: "windup", 15: "raise", 16: "release",
+    ...infantry, 10: "windup", 11: "raise", 12: "release", 13: "guardHurt",
+    14: "kneel", 15: "raiseLow", 16: "releaseLow",
   },
   [ActorType.SentryGrunt]: {
     0: "rush", 1: "rush", 2: "rush", 3: "rush", 4: "prone", 5: "kneel", 6: "sentry", 7: "sentry",
@@ -99,8 +100,9 @@ export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: nu
   const hero = actor.typeId === ActorType.Player;
   const tiles = def["groupTileIndices"][id], atlas = def["tileSheet"];
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  let legLeft = Infinity, legRight = -Infinity;
   let sparkX = 0, sparkY = 0, spark = false;
-  let fleckX = 0, fleckY = 0, fleck = false;
+  let fleckX = 0, fleckY = 0, fleck = false, fleckAngle = 0;
   for (let i = 0; i < tiles.length; i++) {
     // 与 TileSheet.drawCell 一致。单块的 90° / 270° 旋转先交换宽高，
     // 其内部翻转只影响纹理；整个角色的镜像要最后绕原锚点做。
@@ -108,14 +110,21 @@ export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: nu
     const dx = def.groupTileOffsetX[id][i], dy = def.groupTileOffsetY[id][i];
     const w = swap ? atlas.cellHeight[cell] : atlas["cellWidth"][cell];
     const h = swap ? atlas["cellWidth"][cell] : atlas.cellHeight[cell];
+    if ((cell >= 2 && cell <= 5) || cell === 32) {
+      legLeft = Math.min(legLeft, dx);
+      legRight = Math.max(legRight, dx + w);
+    }
     if (cell === 63 || (hero && cell === 55)) {
       spark = true;
       sparkX = dx + w;
       sparkY = pose === "overhead" || pose === "upward" ? dy : dy + h;
       continue;
     }
-    if (hero && (cell === 40 || cell === 41 || cell === 62)) {
+    if (hero && (cell === 40 || cell === 41)) {
       fleck = true;
+      // 图块 41 斜向飞出，旋转四分之一圈或单轴镜像都会改变斜率。40 落下时竖直。
+      const reflected = !!(raw & 0x8000) !== !!(raw & 0x4000);
+      if (cell === 41) fleckAngle = (swap !== reflected ? -1 : 1) * Math.PI / 4;
       fleckX = dx + w / 2;
       fleckY = dy + h / 2;
       continue;
@@ -130,12 +139,28 @@ export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: nu
   // 二代士兵的原生调色板 1 已是蓝灰制服。0 才是绿色。
   const green = !hero && actor.typeId !== ActorType.NavalOfficerNpc &&
     (actor.palette === 0 || (actor.typeId === ActorType.SentryGrunt && sheet !== "navy"));
-  let crop = image.ownerDocument && (green || sheet === "motion" || sheet === "navy")
+  // 同一张原包腿图有时拆成两块。按组号匹配四相，不能按播放顺序猜左右脚。
+  const sentry = actor.typeId === ActorType.SentryGrunt;
+  if ((sentry && id < 4) || ((hero || actor.typeId === ActorType.RiflemanGrunt ||
+    actor.typeId === ActorType.GrenadierGrunt) && id >= 2 && id <= 5)) {
+    if (legLeft >= legRight) return false;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(actor.actionCode & MIRROR_FLAG ? -1 : 1, actor.actionCode & FLIP_VERTICAL_BIT ? -1 : 1);
+    const result = gait(ctx, art, image, {
+      body: poses[pose], role: hero ? "hero" : sentry ? "sentry" : "guard",
+      phase: sentry ? id : id - 2, palette: green ? 2 : 0,
+      right, top, bottom, legsLeft: legLeft, legsRight: legRight,
+    });
+    ctx.restore();
+    return result;
+  }
+  let crop = image.ownerDocument && (green || sheet !== "cast")
     ? variant(image, poses[pose], green ? 2 : 0) : null;
   if (crop && (pose === "upward" || pose === "downward")) crop = withProp(crop, art.cast, pose === "upward");
 
   // 蹲姿和敬礼时原画道具会伸出身体。将新图收进同一个框，避免拉宽头部。
-  if (pose === "salute" || pose === "kneel" || pose === "prepare" || pose === "windup" || pose === "raise" || pose === "release") {
+  if (pose === "kneel" || pose === "windup" || pose === "raise" || pose === "release") {
     const maxWidth = Math.round((bottom - top) * sw / sh * 1.28);
     const inset = Math.max(0, Math.floor((right - left - maxWidth) / 2));
     left += inset;
@@ -150,11 +175,11 @@ export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: nu
   ctx.scale(actor.actionCode & MIRROR_FLAG ? -1 : 1, actor.actionCode & FLIP_VERTICAL_BIT ? -1 : 1);
   ctx.save();
   ctx.translate((left + right) / 2, (top + bottom) / 2);
-  // 翻滚四帧来自同一原始图块，按原姿态依次左下、左上、右上、右下。
+  // 翻滚四帧的头巾依次在右下、左下、左上、右上。
   const quarter = pose === "roll" ? id - 35 : 0;
   if (quarter) ctx.rotate(quarter * Math.PI / 2);
-  const reverse = pose === "climb" ? id === 28 || id === 29 : hero && sheet !== "navy" && pose !== "roll";
-  if (reverse) ctx.scale(-1, 1);
+  if (pose === "roll") ctx.scale(1, -1);
+  else if (facesLeft(pose) || pose === "dive" || (hero && (id === 28 || id === 29))) ctx.scale(-1, 1);
   ctx.imageSmoothingEnabled = true;
   const dw = quarter % 2 ? h : w, dh = quarter % 2 ? w : h;
   ctx.drawImage(crop ?? image, crop ? 0 : sx, crop ? 0 : sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
@@ -162,10 +187,14 @@ export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: nu
 
   // 附加模块不计入人物体型，且仅在原包实际出现的帧绘制。
   if (fleck) {
+    ctx.save();
+    ctx.translate(fleckX, fleckY);
+    if (fleckAngle) ctx.rotate(fleckAngle);
     ctx.fillStyle = "#232c35";
-    ctx.fillRect(fleckX - 1, fleckY - 1.5, 2, 3);
+    ctx.fillRect(-1.25, -2.5, 2.5, 5);
     ctx.fillStyle = "#c1cdcd";
-    ctx.fillRect(fleckX - 0.5, fleckY - 1, 1, 2);
+    ctx.fillRect(-0.75, -1.75, 1.25, 3.5);
+    ctx.restore();
   }
   if (spark) {
     if (pose === "dive") {
@@ -179,7 +208,7 @@ export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorBase, x: nu
       ctx.rotate((up ? -1 : 1) * Math.PI / 2);
       flash(ctx, 0, 0, up ? top - sparkY : sparkY - bottom);
     } else {
-      const line = pose === "crouch" ? 0.47 : pose === "kneel" ? 0.43 : hero ? 0.36 : 0.34;
+      const line = pose === "crouch" ? 0.41 : pose === "kneel" ? 0.29 : hero ? 0.36 : 0.34;
       flash(ctx, right, top + h * line, sparkX - right);
     }
   }

@@ -22,7 +22,10 @@ function image(path: string) {
 }
 const art: ActorArt = {
   cast: image("deck/cast.png"), turns: image("deck/turns.png"),
-  extra: image("game1-hd/extra.webp"), motion: image("game1-hd/motion.webp"),
+  action: image("game1-hd/action.webp"), stance: image("game1-hd/stance.webp"),
+  legs: image("game1-hd/legs.webp"), low: image("game1-hd/low.webp"), events: image("game1-hd/events.webp"),
+  guards: image("game1-hd/guards.webp"), scout: image("game1-hd/scout.webp"),
+  reactions: image("game1-hd/reactions.webp"),
   navy: image("game2-hd/navy.webp"),
 };
 
@@ -54,6 +57,8 @@ function frame(type: number, action: number, index = 0, x = 0, y = 0) {
   let map: Transform = (a, b) => [a, b];
   const stack: Transform[] = [];
   let body: number[] = [], source: number[] = [], direction = 0, effects = 0;
+  const layers: number[][] = [];
+  const rotations: number[] = [];
   const context = {
     save() { stack.push(map); },
     restore() { map = stack.pop()!; },
@@ -66,14 +71,20 @@ function frame(type: number, action: number, index = 0, x = 0, y = 0) {
       map = (a, b) => before(a * sx, b * sy);
     },
     rotate(angle: number) {
+      rotations.push(angle);
       const before = map, c = Math.cos(angle), s = Math.sin(angle);
       map = (a, b) => before(a * c - b * s, a * s + b * c);
     },
     drawImage(_image: HTMLImageElement, u: number, v: number, w: number, h: number, dx: number, dy: number, dw: number, dh: number) {
-      assert.equal(body.length, 0);
-      source = [u, v, w, h];
+      source.push(u, v, w, h);
       const [x0, y0] = map(dx, dy), [x1, y1] = map(dx + dw, dy + dh);
       body = [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)].map(Math.round);
+      layers.push(body);
+      assert.ok(layers.length <= 2, "最多拼接上身和腿两层");
+      if (layers.length === 2) {
+        const [a, b] = layers;
+        body = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+      }
       direction = Math.sign(x1 - x0);
     },
     fillRect() { effects++; },
@@ -86,7 +97,7 @@ function frame(type: number, action: number, index = 0, x = 0, y = 0) {
     assert.ok(body[0] >= l && body[1] >= t && body[2] <= r && body[3] <= b,
       `角色 ${type} 动作 ${action} 第 ${index} 帧偏出原拼帧`);
   }
-  return { drawn, body, source, direction, effects, transforms };
+  return { drawn, layers, body, source, direction, effects, transforms, rotations };
 }
 
 // 首关回放 F562 和 F563。两帧都是向左俯冲，其中五个部件先旋转再镜像。
@@ -125,4 +136,28 @@ for (const type of [0, 1, 2, 3, 4, 6]) {
     }
   }
 }
-console.log(`二代人物 ${total} 帧姿势、原包外框、镜像和甲板 F562/F563 通过`);
+const walk = Array.from({ length: 4 }, (_, i) => frame(0, 1, i));
+assert.equal(new Set(walk.map(p => p.source[0])).size, 4, "四个腿部姿势不可合并");
+for (const pose of walk) {
+  assert.equal(pose.layers.length, 2);
+  const [feet, upper] = pose.layers;
+  assert.equal(feet[3], 0);
+  assert.deepEqual([upper[0], upper[2]], [-10, 24]);
+  assert.equal(upper[3] - upper[1], 24);
+  assert.equal(upper[3] - feet[1], 2, "腰带要压住腿部");
+}
+assert.deepEqual(walk.map(p => p.layers[1][1]), [-40, -39, -40, -39]);
+for (const type of [1, 3, 4]) {
+  const steps = Array.from({ length: 4 }, (_, i) => frame(type, 3, i));
+  assert.equal(new Set(steps.map(p => p.source[0])).size, 4);
+}
+assert.deepEqual(frame(0, 3).source, [723, 179, 392, 328], "倒地过渡应低头跪下");
+assert.deepEqual(frame(0, 10, 1).rotations, [-Math.PI / 4]);
+assert.deepEqual(frame(0, 10, 2).rotations, [Math.PI / 4]);
+assert.deepEqual(frame(0, 10, 3).rotations, []);
+assert.deepEqual(frame(0, 11, 1).rotations, [-Math.PI / 4]);
+const windup = frame(0, 24, 0);
+const sweep = frame(0, 24, 3);
+assert.deepEqual(windup.source, [80, 74, 281, 317]);
+assert.deepEqual(sweep.source, [491, 69, 280, 322]);
+console.log(`二代人物 ${total} 帧姿势、原包外框、镜像、步态、翻滚接招和甲板 F562/F563 通过`);
