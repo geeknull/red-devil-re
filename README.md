@@ -4,6 +4,8 @@
 
 **🎮 在线试玩**：[游戏1 红魔特种兵](https://geeknull.github.io/red-devil-re/?game=1) · [游戏2 深海战舰](https://geeknull.github.io/red-devil-re/?game=2)
 
+**[二代高清动作样片 · 甲板腾跃](https://geeknull.github.io/red-devil-re/deck/)**　同步查看原始 JAR 和高清像素稿，支持逐帧和慢放。样片只展示任务一的 14 帧，两代可玩的版本继续使用原始资源。[取帧与验证方法](docs/04-验证方法-位级一致.md#甲板动作样片)
+
 <p align="center">
   <img src="docs/screenshots/game1-menu.png" alt="游戏1 主菜单" width="258">
   &nbsp;
@@ -42,6 +44,7 @@ pnpm --filter @red-devil/web dev   # 打开 http://localhost:2005
 
 - `pnpm verify` 核对原始 JAR、19 个资源文件、逻辑回归和原版字节码发出的绘制指令。
 - `pnpm test:controls` 用浏览器键盘操作正式网页，检查移动时序、长按、松键、暂停恢复、刷新读档和经典版 3 倍画面。
+- `pnpm test:deck` 检查甲板样片的原版像素、高清主角位移和播放操作。
 - `pnpm test:campaign` 从空存档开始，用同一份按键分别驱动每代原始 JAR 和 Chromium，检查连续通关、存档、片尾和返回菜单。
 - `pnpm test:pixels` 用 FreeJ2ME-Plus 运行原始 JAR，逐帧核对 Chromium 的游戏状态、存档和整屏像素。Pages 发布前运行前两项和 `pnpm test:pixels --web-only`，比对已记录的原版摘要。
 

@@ -39,6 +39,7 @@ jobs:
           pnpm verify
           pnpm --filter @red-devil/web exec playwright-core install chromium --only-shell
           pnpm test:controls
+          pnpm test:deck
           pnpm test:pixels --web-only
 
       # 项目站点位于 /<repo>/ 子路径，故 base = /red-devil-re/；

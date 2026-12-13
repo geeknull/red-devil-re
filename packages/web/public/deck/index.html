@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#10151c">
+  <title>甲板腾跃 · 红魔特种兵 2 动作样片</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./deck.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div class="title">
+        <span class="mark" aria-hidden="true"></span>
+        <h1>甲板腾跃</h1>
+        <span class="sub">红魔特种兵 2 · 任务一</span>
+      </div>
+      <a href="../?game=2">玩经典版 <span aria-hidden="true">↗</span></a>
+    </header>
+    <section id="stage" aria-label="二代甲板动作样片">
+      <div class="info">
+        <p>动作样片 <span>14 帧 · 1.12 秒</span></p>
+        <div class="group" role="group" aria-label="画面">
+          <button data-view="both" aria-pressed="true">对照</button>
+          <button data-view="hd" aria-pressed="false">高清</button>
+          <button data-view="classic" aria-pressed="false">原版</button>
+        </div>
+      </div>
+      <div class="screens" id="screens" data-view="both">
+        <figure id="left">
+          <figcaption>原始 JAR <span>176 × 204</span></figcaption>
+          <canvas id="classic" width="176" height="204" aria-label="原始 JAR 的逐帧画面"></canvas>
+        </figure>
+        <figure id="right">
+          <figcaption>高清样片 <span>704 × 816</span></figcaption>
+          <canvas id="hd" width="704" height="816" aria-label="高清像素版动作样片"></canvas>
+        </figure>
+      </div>
+      <div id="status" role="status">正在载入画面…</div>
+      <fieldset id="player" disabled aria-label="回放控制">
+        <div class="transport">
+          <button id="prev" aria-label="上一帧" title="上一帧（←）">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h2v16H4zM19 4 7 12l12 8z"/></svg>
+          </button>
+          <button id="play" aria-label="播放" title="播放或暂停（空格）" aria-keyshortcuts="Space">
+            <svg class="start" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l15-9z"/></svg>
+            <svg class="stop" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>
+          </button>
+          <button id="next" aria-label="下一帧" title="下一帧（→）">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 4h2v16h-2zM5 4l12 8-12 8z"/></svg>
+          </button>
+        </div>
+        <div class="timeline">
+          <input id="scrub" aria-label="回放帧号" type="range" min="556" max="569" value="562" step="1">
+        </div>
+        <span class="readout" id="frame">F562</span>
+        <div class="group" role="group" aria-label="播放速度">
+          <button data-rate="0.25" aria-pressed="false">¼×</button>
+          <button data-rate="0.5" aria-pressed="false">½×</button>
+          <button data-rate="1" aria-pressed="true">1×</button>
+        </div>
+      </fieldset>
+    </section>
+    <footer><span>高清画面仅供动作预览</span><span class="keys">空格 播放 / 暂停　← → 逐帧</span></footer>
+  </main>
+  <script type="module" src="./viewer.js"></script>
+</body>
+</html>
