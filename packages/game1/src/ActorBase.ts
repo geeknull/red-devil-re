@@ -259,6 +259,8 @@ export class ActorBase {
     if (screenY + topBound < 0 || screenY + bottomBound > GameScreen.playHeight) {
       return;
     }
+    // 经原作的闪烁、裁剪判定后才交给第二屏。没有替换图的角色沿用本次解码出的部件。
+    graphics.regionLayer = GameScreen.instance?.worldView?.actor(this, screenX, screenY);
     this.spriteDef.paintSequenceFrame(graphics, screenX, screenY, this.frameIndex, this.currentFrame, this.drawParam, this.orientation);
   }
 

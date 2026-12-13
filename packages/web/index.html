@@ -9,7 +9,17 @@
       html, body { margin: 0; min-height: 100%; background: #111; color: #ccc; font-family: monospace; }
       #app { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
       .stage { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; justify-content: center; }
-      #screen { image-rendering: pixelated; border: 2px solid #333; background: #000; }
+      .stage canvas { max-width: calc(100vw - 36px); height: auto; border: 2px solid #333; background: #000; }
+      #screen { image-rendering: pixelated; }
+      #hd-screen { width: min(704px, max(528px, calc((100dvh - 136px) * 11 / 13))); }
+      #hd-options { border-top: 1px solid #383838; margin-top: 12px; padding-top: 12px; }
+      #hd-toggle {
+        cursor: pointer; font: inherit; width: 100%; padding: 9px; border: 1px solid #655537;
+        background: #272119; color: #ffda87; border-radius: 5px;
+      }
+      #hd-toggle:hover { border-color: #ffda87; }
+      #hd-toggle:disabled { cursor: progress; }
+      #hd-status { color: #aaa; font-size: 12px; line-height: 1.6; margin-top: 7px; }
       #err { color: #f66; white-space: pre-wrap; max-width: 90vw; }
       .hint { font-size: 12px; color: #888; }
       .hint a { color: #6cf; text-decoration: none; }
@@ -34,6 +44,7 @@
       <div class="stage">
         <!-- 首帧即给出尺寸（游戏1：176×208 × 3 倍），避免默认 300×150 到真实尺寸的跳变；boot() 再按 ?game 设回各自权威尺寸。 -->
         <canvas id="screen" width="528" height="624"></canvas>
+        <canvas id="hd-screen" width="704" height="832" hidden></canvas>
         <div id="controls">
           <div id="controls-panel">
             <!-- 由 main.ts 按当前游戏动态填充 -->
@@ -41,6 +52,10 @@
           <div class="note">
             点击画面后按键生效（首次按键会开启声音）。<br />
             数字键 0-9 对应原手机键位。
+          </div>
+          <div id="hd-options" hidden>
+            <button id="hd-toggle" type="button" aria-pressed="false">开启高清画面</button>
+            <div id="hd-status" role="status"></div>
           </div>
         </div>
       </div>

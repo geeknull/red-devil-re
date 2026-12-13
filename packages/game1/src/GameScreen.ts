@@ -51,8 +51,18 @@ import { GameState, ActorType, SEQUENCE_MASK, px } from "./constants.ts";
 
 const INT_MIN = -2147483648; // Integer.MIN_VALUE / 0x80000000
 
+/** 可选的第二块显示屏。只接收原作本帧实际画出的内容，不自行推进动画或取随机数。 */
+export interface WorldView {
+  terrain(screen: GameScreen, source: HTMLCanvasElement): void;
+  actor(actor: ActorBase, x: number, y: number): CanvasRenderingContext2D | undefined;
+  number(image: Image, value: number, x: number, y: number, alternate: boolean, plus: boolean): void;
+  rain(x: number, y: number, long: boolean): void;
+  present(screen: GameScreen, source: HTMLCanvasElement): void;
+}
+
 // 原版：a extends FullCanvas implements Runnable（TS 无 Runnable 接口，run() 直接由 Thread 驱动）。
 export class GameScreen extends Canvas {
+  worldView?: WorldView;
   static screenWidth: number = 176;
   static playHeight: number = 176;
   static viewWidthFx: number = px(176);
@@ -288,6 +298,7 @@ export class GameScreen extends Canvas {
       }
     } catch (v1) {}
     this.painting = false;
+    this.worldView?.present(this, var1_1.ctx.canvas);
   }
 
   /**
@@ -1184,11 +1195,13 @@ export class GameScreen extends Canvas {
     const cameraPxX = this.cameraX >> 10;
     const cameraPxY = this.cameraY >> 10;
     this.tileMap.draw(graphics);
+    this.worldView?.terrain(this, graphics.ctx.canvas);
     let drawIdx = 0;
     while (drawIdx < this.drawQueueCount) {
       this.drawQueue[drawIdx]!.paint(graphics, cameraPxX, cameraPxY);
       ++drawIdx;
     }
+    graphics.regionLayer = undefined;
     graphics.setClip(0, 176, 176, 32);
     graphics.drawImage(this.hudImage!, 0, 176, 20);
     graphics.setClip(25, 201, 40, 2);
@@ -1263,6 +1276,7 @@ export class GameScreen extends Canvas {
       while (particleIdx < 4) {
         const particleX = GameMIDlet.nextRandomMod(176);
         const particleY = GameMIDlet.nextRandomMod(176);
+        this.worldView?.rain(particleX, particleY, particleIdx % 2 === 0);
         if (particleIdx % 2 === 0) {
           graphics.drawLine(particleX, particleY, particleX - 5, particleY + 11);
         } else {
@@ -2367,6 +2381,7 @@ export class GameScreen extends Canvas {
 
   // a(Graphics,int,int,int,boolean,boolean) → a_GIIIZZ（数字 HUD 绘制，4 位）
   drawNumber(graphics: Graphics, value: number, x: number, y: number, bl: boolean, bl2: boolean): void {
+    this.worldView?.number(this.hudImage!, value, x, y, bl, bl2);
     let placeDivisor = 1000;
     let xAdvance = 0;
     let digit = 0;

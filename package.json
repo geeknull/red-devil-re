@@ -10,6 +10,7 @@
     "dev": "pnpm --filter @red-devil/web dev",
     "test:behavior": "node --experimental-transform-types packages/behavior-net/run.ts",
     "test:controls": "node packages/web/test/controls/run.ts",
+    "test:game1-hd": "node --experimental-transform-types --test packages/web/test/game1-hd/*.test.ts && node packages/web/test/game1-hd/run.ts",
     "test:deck": "node packages/web/test/deck/viewer.test.ts",
     "test:pixels": "node packages/web/test/pixels/run.ts",
     "test:campaign": "node packages/web/test/pixels/run.ts --campaign",

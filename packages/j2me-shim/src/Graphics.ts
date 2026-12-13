@@ -34,6 +34,8 @@ export class Graphics {
   private clip = { x: 0, y: 0, w: 0, h: 0 };
 
   readonly ctx: CanvasRenderingContext2D;
+  /** 可选的精灵副本目标，共用解码和变换，调用者自行设置缩放和视口裁剪。 */
+  regionLayer?: CanvasRenderingContext2D;
   readonly width: number;
   readonly height: number;
   private font: Font = Font.getDefaultFont();
@@ -220,7 +222,12 @@ export class Graphics {
     const dh = swap ? w : h;
     const [tlx, tly] = this.anchorTopLeft(dx, dy, dw, dh, anchor);
 
-    const ctx = this.ctx;
+    this.blitRegion(this.ctx, src, sx, sy, w, h, transform, tlx, tly, dw, dh);
+    if (this.regionLayer) this.blitRegion(this.regionLayer, src, sx, sy, w, h, transform, tlx, tly, dw, dh);
+  }
+
+  private blitRegion(ctx: CanvasRenderingContext2D, src: Image, sx: number, sy: number, w: number, h: number,
+    transform: number, tlx: number, tly: number, dw: number, dh: number): void {
     ctx.save();
     try {
       ctx.translate(tlx + this.tx, tly + this.ty);
