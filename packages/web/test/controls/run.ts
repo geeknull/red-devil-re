@@ -98,10 +98,11 @@ async function start(page: Page, game: 1 | 2) {
     assert.partialDeepStrictEqual(actual, target, `${where} 期望 ${JSON.stringify(target)}，实际 ${JSON.stringify(actual)}`);
   }
 
-  async function advance(count: number, label: string, expected: Partial<Snapshot>) {
+  async function advance(count: number, label: string, expected?: Partial<Snapshot>) {
     await page.clock.runFor(interval * count);
     frame += count;
-    await check(label, expected);
+    // 开机时二代还没有主角，只有上屏画面可供检查。
+    if (expected) await check(label, expected);
   }
 
   async function checkBoundary(expected: Partial<Snapshot>) {
@@ -162,7 +163,9 @@ async function testSound({ page, game, check }: Driver) {
 async function testKeyboard(driver: Driver) {
   const { page, game, first, interval, primary, paused, check, checkScreen, advance, checkBoundary, key, tap } = driver;
   // 按键帧从 1 起算，按住一帧后再松开，保留二代在 paint 内消费输入的时序。
-  await advance(100, "主菜单", { state: 4, menu: first ? 0 : 1 });
+  await advance(5, "开机标志");
+  await checkScreen("开机文字的半透明边缘");
+  await advance(95, "主菜单", { state: 4, menu: first ? 0 : 1 });
   await checkScreen("主菜单");
   await tap("Enter", primary, first ? 2 : 20);
   if (!first) {
@@ -289,7 +292,7 @@ try {
     await testKeyboard(driver);
     await testSound(driver);
     await testReload(driver);
-    console.log(`游戏${game} 经典画面通过，菜单、开局、移动、暂停、恢复、读档 6 帧逐像素核对 3 倍放大`);
+    console.log(`游戏${game} 经典画面通过，开机、菜单、开局、移动、暂停、恢复、读档 7 帧逐像素核对 3 倍放大`);
     await page.close();
   }
 } finally {

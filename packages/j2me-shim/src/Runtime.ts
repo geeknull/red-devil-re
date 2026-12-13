@@ -142,6 +142,8 @@ export abstract class Canvas {
       this.bufferCtx.restore();
     }
     this.screenCtx.imageSmoothingEnabled = false;
+    // 缓冲已包含完整一帧。重复上屏时覆盖旧帧，避免开机文字的半透明边缘越叠越深。
+    this.screenCtx.globalCompositeOperation = "copy";
     this.screenCtx.drawImage(this.buffer, 0, 0, this._width * this.scale, this._height * this.scale);
   }
 
