@@ -9,14 +9,14 @@ import { MIRROR_FLAG, FLIP_VERTICAL_BIT } from "../../../game2/src/constants.ts"
 import { drawActor } from "../../src/game2-hd/actors.ts";
 
 await loadGameFixtures(2);
-const defs = Array.from({ length: 7 }, (_, type) => SpriteDef.loadFromArchive(type)!);
+const defs = Array.from({ length: 8 }, (_, type) => SpriteDef.loadFromArchive(type)!);
 
 function frame(type: number, action: number, i = 0, x = 60, y = 120) {
   const def = defs[type];
   const actor = new ActorBase(type, def);
   actor.setAction(action);
   actor.frameIndex = i;
-  actor.palette = type > 0 && type < 5 ? 1 : 0;
+  actor.palette = type > 0 && type < 6 ? 1 : 0;
   actor.paint = () => assert.fail("高清层不能二次调用角色 paint");
   Object.freeze(actor);
   return compareParts(
@@ -27,7 +27,7 @@ function frame(type: number, action: number, i = 0, x = 60, y = 120) {
 }
 
 let total = 0;
-for (const type of [0, 1, 2, 3, 4, 6]) {
+for (const type of [0, 1, 2, 3, 4, 5, 6]) {
   const def = defs[type];
   for (let action = 0; action < def.getActionCount(); action++) {
     for (let i = 0; i < def.getFrameCount(action); i++) {
@@ -41,7 +41,7 @@ for (const type of [0, 1, 2, 3, 4, 6]) {
   }
 }
 const ctx = {} as CanvasRenderingContext2D;
-const unsupported = new ActorBase(5, defs[5]);
+const unsupported = new ActorBase(7, defs[7]);
 assert.equal(drawActor(ctx, unsupported, 0, 0), false);
 const hero = new ActorBase(0, defs[0]);
 hero.frameIndex = 99;

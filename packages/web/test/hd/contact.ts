@@ -110,22 +110,25 @@ function sheets(table: Int16Array[], expected: number, draw: Draw, role = "主�
 // 非主角的部分图集在首关没有加载。只在独立页面结束回放后取样，用完即关闭页面。
 export function troops(game: 1 | 2) {
   if (game === 1) {
-    return ["侦察兵", "士兵"].flatMap((name, i) => {
-      const typeId = i + 1, def = First.loadFromBin(typeId)!;
-      return sheets(def["sequencePoseIndices"], 15, ({ action, frame }, original, hd) => {
+    const actors = [[1, "侦察兵", 15], [2, "士兵", 15], [4, "白衣老人", 2], [5, "被俘特工", 2], [18, "军官", 10]] as const;
+    return actors.flatMap(([typeId, name, count]) => {
+      const def = First.loadFromBin(typeId)!;
+      return sheets(def["sequencePoseIndices"], count, ({ action, frame }, original, hd) => {
         def.paintSequenceFrame(original, x, y, action, frame, 0, 0);
         return drawFirst(hd, { typeId, spriteDef: def, frameIndex: action, currentFrame: frame,
           drawParam: 0, orientation: 0 }, x, y);
       }, name);
     });
   }
-  return [1, 2, 3, 4, 6].flatMap((typeId, i) => {
+  const actors = [[1, "步兵", 19], [2, "乘员", 5], [3, "投掷兵", 19], [4, "哨兵", 8],
+    [5, "蹲姿士兵", 4], [6, "军官", 1]] as const;
+  return actors.flatMap(([typeId, role, count]) => {
     const def = Second.loadFromArchive(typeId)!;
     const palette = typeId === 6 ? 0 : 1;
-    return sheets(def["actionFrameGroups"], [19, 5, 19, 8, 1][i], ({ action, frame }, original, hd) => {
+    return sheets(def["actionFrameGroups"], count, ({ action, frame }, original, hd) => {
       def.drawFrame(original, x, y, action, frame, palette, 0);
       return drawSecond(hd, { typeId, spriteDef: def, actionCode: action, frameIndex: frame, palette }, x, y);
-    }, ["步兵", "乘员", "投掷兵", "哨兵", "军官"][i]);
+    }, role);
   });
 }
 

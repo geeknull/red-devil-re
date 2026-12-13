@@ -22,7 +22,7 @@ const first = [1, 2].map(id => First.loadFromBin(id)!);
 const dyes = first[0]["atlas"]["palettes"].map(palette =>
   [8, 4, 0].map(shift => (palette[3] >> shift & 15) * 17));
 await loadGameFixtures(2);
-const second = [1, 2, 3, 4, 6].map(id => Second.loadFromArchive(id)!);
+const second = [1, 2, 3, 4, 5, 6].map(id => Second.loadFromArchive(id)!);
 const png = new ResourceArchive(readFileSync(new URL("../../public/res2/actorPng.bin", import.meta.url)));
 for (const data of [png.entry(0), ...TileSheet.a_PaletteFrames().filter(f => f.index === 0).map(f => f.bytes)]) {
   const bytes = Buffer.from(data);
@@ -33,7 +33,7 @@ assert.equal(dyes.length, 5);
 
 const poses = [...first, ...second].map(def => {
   const one = def instanceof First;
-  const officer = def === second[4];
+  const officer = def === second[5];
   const used = one ? def["sequencePoseIndices"] : def["actionFrameGroups"];
   const frames = one ? def["poseModuleFrames"] : def["groupTileIndices"];
   const x = one ? def.poseModuleOffsetX : def.groupTileOffsetX;
@@ -149,7 +149,7 @@ try {
     }
     return cells.size;
   }, { poses, dyes });
-  assert.equal(count, 27 * 3 + 48 * 2 + 1);
+  assert.equal(count, 27 * 3 + 49 * 2 + 1);
   console.log(`两代敌兵和军官 ${count} 种小图配色及所有动作姿势接缝通过`);
 } finally {
   await browser.close();

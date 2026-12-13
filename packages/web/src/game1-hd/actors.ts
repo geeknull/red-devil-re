@@ -3,6 +3,7 @@ import { ActorType, FLIP_VERTICAL_BIT, MIRROR_FLAG, SEQUENCE_MASK } from "../../
 import { drawUnit } from "../hd/uniform.ts";
 import { playerArt } from "./player.ts";
 import { infantry } from "./troops.ts";
+import { commander, prisoner, rescue } from "./people.ts";
 
 type ActorFrame = Pick<ActorBase, "typeId" | "spriteDef" | "frameIndex" | "currentFrame" | "drawParam" | "orientation">;
 
@@ -10,14 +11,22 @@ type ActorFrame = Pick<ActorBase, "typeId" | "spriteDef" | "frameIndex" | "curre
 export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorFrame, x: number, y: number): boolean {
   const type = actor.typeId;
   const def = actor.spriteDef;
-  if (actor.orientation !== 0 || (type !== ActorType.Player &&
-    type !== ActorType.ReconScoutEnemy && type !== ActorType.MeleeBomberEnemy)) return false;
+  if (actor.orientation !== 0) return false;
+  let art;
+  switch (type) {
+    case ActorType.Player: art = playerArt; break;
+    case ActorType.ReconScoutEnemy:
+    case ActorType.MeleeBomberEnemy: art = infantry; break;
+    case ActorType.RescueTargetNpc: art = rescue; break;
+    case ActorType.CaptureTrigger: art = prisoner; break;
+    case ActorType.ScrollChaserHeavy: art = commander; break;
+    default: return false;
+  }
   const action = actor.frameIndex;
   const group = def["sequencePoseIndices"][action & SEQUENCE_MASK]?.[actor.currentFrame];
   if (group === undefined) return false;
   const atlas = def["atlas"];
-  const hero = type === ActorType.Player;
   return drawUnit(ctx, x, y, !!(action & MIRROR_FLAG), !!(action & FLIP_VERTICAL_BIT),
     def["poseModuleFrames"][group], def.poseModuleOffsetX[group], def.poseModuleOffsetY[group],
-    atlas.widths, atlas.heights, hero ? 0 : actor.drawParam, hero ? playerArt : infantry);
+    atlas.widths, atlas.heights, art === infantry ? actor.drawParam : 0, art);
 }

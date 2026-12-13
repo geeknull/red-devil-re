@@ -199,11 +199,20 @@ function observeText(ctx: CanvasRenderingContext2D, scale: number) {
 // 画廊能发现漏图，实战还要确认渲染器确实接管了主角。只观察游戏已有的绘制调用。
 function observeHero(game: GameScreen | GameCanvas) {
   const poses = new Set<number>();
+  // 按实际小图列出人物，包含一代高处军官、被俘特工和二代白色头饰的蹲姿兵。
+  const people = "state" in game ? [1, 2, 4, 5, 18] : [1, 2, 3, 4, 5, 6];
+  const seen = new Set<number>(), missing = new Set<number>();
+  function record(type: number, replaced: boolean) {
+    if (!people.includes(type)) return;
+    seen.add(type);
+    if (!replaced) missing.add(type);
+  }
   let calls = 0, briefings = 0, fallback = 0;
   if ("state" in game) {
     const view = game.worldView!, draw = view.actor;
     view.actor = (actor, x, y) => {
       const layer = draw(actor, x, y);
+      record(actor.typeId, !layer);
       if (actor === game.player) {
         calls++;
         if (layer) fallback++; // 一代返回画布时由原包继续画部件。
@@ -215,6 +224,7 @@ function observeHero(game: GameScreen | GameCanvas) {
     const view = game.worldView!, draw = view.actor;
     view.actor = (actor, x, y) => {
       const replaced = draw(actor, x, y);
+      record(actor.typeId, !!replaced);
       if (actor === game.player) {
         if (game.uiState === UiState.MissionBrief) briefings++;
         else calls++;
@@ -224,7 +234,8 @@ function observeHero(game: GameScreen | GameCanvas) {
       return replaced;
     };
   }
-  return () => ({ calls, briefings, fallback, groups: poses.size });
+  return () => ({ calls, briefings, fallback, groups: poses.size,
+    others: [...seen].sort((a,b) => a-b), missing: [...missing] });
 }
 
 async function playHD(scene: Scene, script: Script, samples: number[], capture: boolean) {

@@ -11,8 +11,9 @@ export function drawActor(ctx: CanvasRenderingContext2D, actor: ActorFrame, x: n
   const type = actor.typeId;
   const def = actor.spriteDef;
   const hero = type === ActorType.Player, npc = type === ActorType.NavalOfficerNpc;
+  // 第 5 类的名称来自场景逻辑，实际小图是白色头饰的蹲姿士兵。
   if (!(hero || npc || type === ActorType.RiflemanGrunt || type === ActorType.VehicleGunner ||
-    type === ActorType.GrenadierGrunt || type === ActorType.SentryGrunt)) return false;
+    type === ActorType.GrenadierGrunt || type === ActorType.SentryGrunt || type === ActorType.TurretEmplacement)) return false;
   const action = actor.actionCode;
   const group = def["actionFrameGroups"][action & SEQUENCE_MASK]?.[actor.frameIndex];
   if (group === undefined) return false;

@@ -1,6 +1,6 @@
 import { wardrobe, type Tailor } from "../hd/uniform.ts";
 
-// actorPng.bin[0]。前四类士兵共享裤腿，头部、袖子和胸前的装备依照原图号分别覆盖。
+// actorPng.bin[0]。五类士兵共享裤腿，头部、袖子和胸前的装备依照原图号分别覆盖。
 function cap(p: Tailor, id: number) {
   const blue = p.palette === 4;
   const silk = blue ? "#80aaff" : "#faab16";
@@ -321,6 +321,16 @@ export const crew = wardrobe((p, id) => {
       p.cloth("M2.6 3L6 1 11 .5 14 4 14 13.6H3ZM1 3H5L7 9H.5Z", 1, 14);
       p.line("M1.5 4L3 3.4 4 5M9 2L12 3.6", p.dye[4], .68);
       p.arm("M1 7L5 6 7 10.9 12 12 15 10.6 16.8 12.2 14.6 14.6H6L2 12Z", 7, 14);
+      return;
+    // 第五类在动作 3 俯身，手臂伸到膝旁。保持原图的 18×19 范围。
+    case 76:
+      p.cloth("M.5 13.4L1 7 5.5 1 9 .6 13 4 12 10 10 13.5Z", 1, 14, true);
+      p.belt(1, 11.4, 9.5);
+      p.arm("M5.4 6.4L8.8 5.5 10.5 9 14 12.2 16.8 14.3 17.5 17.4 15 18.4 12.2 16.1 10.2 13 6.9 11Z", 6, 18);
+      p.line("M8.5 8.8L10 11.7 13 13.7M14.6 14.3L16 16", "#ffe294", .68);
+      p.line("M13.4 16L14.4 17.3M14.6 15.6L15.9 17", "#913418", .49);
+      p.cloth("M3.1 6.4L5.1 2 8.5 2.6 12 8 8 10.3 5.4 9.2Z", 2, 10);
+      p.line("M4.7 5L5.8 3.3 7.4 4M7.4 9L10 7.9", p.dye[3], .69);
       return;
     case 78: p.arm("M.3 .9L3 1 3.8 3 1 8.7H.3Z", 1, 9); return;
     case 79: case 80: case 81: return helmet(p, id);

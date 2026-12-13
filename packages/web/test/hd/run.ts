@@ -296,10 +296,10 @@ async function campaign(page: Page, game: Game, samples: number[]) {
   verifyStates(scene, script, trace);
   verifier.finish();
   assert.deepEqual(trace.hero, game === 1
-    ? { calls: 5702, briefings: 0, groups: 41, fallback: 0 }
-    : { calls: 5564, briefings: 195, groups: 49, fallback: 0 });
+    ? { calls: 5702, briefings: 0, groups: 41, fallback: 0, others: [1, 2, 4, 5, 18], missing: [] }
+    : { calls: 5564, briefings: 195, groups: 49, fallback: 0, others: [1, 2, 3, 4, 5, 6], missing: [] });
   if (game === 2) console.log(`二代任务简报底图另有 ${trace.hero.briefings} 次主角高清绘制`);
-  console.log(`游戏${game} 连续通关实际出现主角 ${trace.hero.groups} 组，${trace.hero.calls} 次绘制均使用高清素材`);
+  console.log(`游戏${game} 连续通关实际出现主角 ${trace.hero.groups} 组，${trace.hero.calls} 次绘制均使用高清素材，另有 ${trace.hero.others.length} 类人物无回退`);
   assert.equal(trace.levels, game === 1 ? 8 : 7);
   if (dir) {
     await mkdir(dir, { recursive: true });
