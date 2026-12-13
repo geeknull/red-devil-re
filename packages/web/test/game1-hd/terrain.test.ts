@@ -1,19 +1,26 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { registerResource, ResourceArchive } from "@red-devil/j2me-shim";
+import { getCachedImage, type Image, registerResource, ResourceArchive } from "@red-devil/j2me-shim";
 import "../../../game1/src/ProjectileActor.ts";
 import { ActorType } from "../../../game1/src/constants.ts";
 import { TileMap } from "../../../game1/src/TileMap.ts";
+import { visibleTiles } from "../../src/game1-hd/tiles.ts";
 import { checkMap, registerTiles } from "../hd/terrain.ts";
 
 const resource = (name: string) => readFileSync(new URL(`../../public/res/${name}.bin`, import.meta.url));
 for (const name of ["f", "image"]) registerResource(`/res/${name}.bin`, resource(name));
-await registerTiles(["/res/image.bin", new ResourceArchive(resource("image")), [4, 5, 6]]);
+const atlasIds = [4, 5, 6];
+await registerTiles(["/res/image.bin", new ResourceArchive(resource("image")), atlasIds]);
 const levels = new ResourceArchive(resource("s"));
 const caves = [
   [[320, 192], [144, 320]], [[432, 416], [16, 240]], [[304, 192], [240, 464], [672, 480], [16, 320]],
 ];
 const entries = [[[208, 112], [832, 112], [832, 224]], [[288, 208], [528, 96]], []];
+const atlases = atlasIds.map(id => {
+  const image = getCachedImage<Image>("/res/image.bin", id);
+  const cols = image.getWidth() / 16, count = cols * image.getHeight() / 16;
+  return { image, cols, count, used: new Set<number>() };
+});
 
 assert.equal(levels.entryCount, 8);
 for (let level = 0; level < levels.entryCount; level++) {
@@ -21,12 +28,26 @@ for (let level = 0; level < levels.entryCount; level++) {
   const entry = header[header[0] === 2 ? 6 : 3];
   const map = TileMap.loadFromBin(entry > 2 ? entry - 2 : entry, 0, 0)!;
   const width = map.getPixelWidth(), height = map.getPixelHeight();
+  const { image, cols, count, used } = atlases[TileMap.loadedAtlasId];
   assert.ok(width >= 176 && height >= 176);
   const sample = checkMap(width, height, 176, (graphics, x, y) => {
     map.invalidateBuffer(); // 非相邻视口跳转，沿用游戏进洞时的缓冲重置。
     map.setViewportOrigin(x, y);
     map.draw(graphics);
+  }, graphics => {
+    visibleTiles(map, (id, x, y) => {
+      assert.ok(Number.isInteger(id) && id >= 0 && id < count, `第${level + 1}关图号 ${id} 越界`);
+      used.add(id);
+      graphics.setClip(x, y, 16, 16);
+      graphics.drawImage(image, x - (id % cols) * 16, y - Math.floor(id / cols) * 16, 20);
+    });
   });
+  sample(13, height === 176 ? 0 : 7); // 视口边缘只显示部分图块。
+  if (level === 0) {
+    sample(274, 0); // F254
+    sample(248, 72); // F369 进洞前
+    sample(56, 176); // F395 出洞
+  }
 
   // 洞口本身是通用的黑岩图块。核对原事件坐标下的洞内暗部及出口落脚线。
   const mouths: number[][] = [];
@@ -70,6 +91,7 @@ for (let level = 0; level < levels.entryCount; level++) {
   if (level === 3 || level === 4) assert.equal(sample(0, 0)[0], 0xff421031, "原包暮色 #311042");
   if (level === 4) {
     sample(136, 0); // F3461 的铁丝网、天空及断墙
+    sample(width - 7, 0); // 同一屏跨越地图首尾。
     const first = sample(5, 0), wrapped = sample(width + 5, 0);
     assert.ok(first.every((c, i) => c === wrapped[i]), "横向回卷");
   }
@@ -78,4 +100,12 @@ for (let level = 0; level < levels.entryCount; level++) {
     assert.deepEqual(shake.slice(-352), first.slice(0, 352), "纵向震动时下沿显示顶部两行");
   }
 }
-console.log("一代八关原图逐像素核对通过，含梯子、横纵回卷、8 处山洞、暮色、16 扇工厂门与 30 处警示牌");
+const coverage = atlases.map(({ count, used }) => ({
+  used: used.size, unused: Array.from({ length: count }, (_, i) => i).filter(id => !used.has(id)),
+}));
+assert.deepEqual(coverage, [
+  { used: 59, unused: [39, 50, 56, 60] },
+  { used: 53, unused: [13, 40, 51] },
+  { used: 48, unused: [] },
+], "一代三张图集实际使用的图号发生变化");
+console.log("一代八关高清布局逐像素核对通过，三张图集用到 59、53、48 种图块，含梯子、横纵回卷、8 处山洞、暮色、16 扇工厂门与 30 处警示牌");

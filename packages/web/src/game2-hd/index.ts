@@ -6,6 +6,7 @@ import { drawActor } from "./actors.ts";
 import { drawProp } from "./props.ts";
 import { originalView } from "../hd/original.ts";
 import { drawVehicle } from "./vehicle.ts";
+import { drawTerrain } from "./terrain.ts";
 
 /** 二代的可玩区只有 172 行，底部 32 行在战斗面板和任务对话之间切换。 */
 export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure): Promise<WorldView> {
@@ -22,23 +23,28 @@ export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure
     illustration(spriteDef, x, y, actionCode, frameIndex) {
       return drawActor(ctx, { typeId: 0, spriteDef, actionCode, frameIndex, palette: 0 }, x, y, art);
     },
-    backdrop: original.frame,
+    backdrop(source) {
+      // 简报展开前也能看到甲板。先结束游戏区裁剪，供后续对白和边框覆盖。
+      if (scene === undefined) return original.frame(source);
+      ctx.restore();
+      scene = undefined;
+      original.frame(source, 0, 172, 176, 32);
+    },
     dialogue() {
       if (scene === undefined) return;
       ctx.restore();
       scene = undefined;
       return original.layer;
     },
-    terrain(game, _map, source) {
-      // 简报会先画地图再盖上全文，等底图完成后由 backdrop 接管。
-      if (game.uiState !== UiState.InGame) return;
+    terrain(game, map) {
+      if (game.uiState !== UiState.InGame && game.uiState !== UiState.MissionBrief) return;
       scene = game.scene.subState;
       if (scene === LevelSubState.TransitionOut || scene === LevelSubState.TransitionIn) return;
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, 176, 172);
       ctx.clip();
-      original.frame(source, 0, 0, 176, 172);
+      drawTerrain(ctx, map);
       return original.layer;
     },
     actor(actor, x, y) {

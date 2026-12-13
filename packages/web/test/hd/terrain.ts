@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { Image, registerImage, ResourceArchive, setCanvasFactory, type Graphics } from "@red-devil/j2me-shim";
-import { refine4x } from "../../src/hd/refine.ts";
 
 interface Raster { width: number; height: number; pixels: Uint32Array }
 
@@ -58,27 +57,26 @@ setCanvasFactory((width, height) => {
 });
 
 export function checkMap(width: number, height: number, viewHeight: 176 | 172,
-  draw: (g: Graphics, x: number, y: number) => void) {
-  const viewWidth = 176, stride = viewWidth * 4;
+  draw: (g: Graphics, x: number, y: number) => void, compose?: (g: Graphics) => void) {
+  const viewWidth = 176;
   const image = Image.createMutable(viewWidth, viewHeight);
   const graphics = image.getGraphics();
   const native = (image.source() as unknown as Raster).pixels;
-  const output = new Uint32Array(native.length * 16);
-  let refined = 0;
   function sample(x: number, y: number) {
     native.fill(0);
     draw(graphics, x, y);
     const original = native.slice();
-    refine4x(native, viewWidth, viewHeight, output);
+    // 给高清布局换上原包图集，独立核对图号和位置，不限制重绘后的配色和纹理。
+    if (compose) {
+      native.fill(0);
+      compose(graphics);
+    }
     for (let i = 0; i < original.length; i++) {
-      const col = i % viewWidth, row = Math.floor(i / viewWidth);
-      const p = row * 4 * stride + col * 4, center = p + stride + 1;
-      const c = original[i];
-      if (!c || native[i] !== c || output[center] !== c || output[center + 1] !== c ||
-        output[center + stride] !== c || output[center + stride + 1] !== c) {
-        assert.fail(`原图或高清中心 2×2 原色丢失，地图坐标 (${x + col},${y + row})`);
+      if (original[i] >>> 24 !== 255 || native[i] !== original[i]) {
+        const col = i % viewWidth, row = Math.floor(i / viewWidth);
+        const why = original[i] >>> 24 !== 255 ? "原图未填满" : "高清图块布局与原图不同";
+        assert.fail(`${why}，视口 (${x},${y})，屏幕坐标 (${col},${row})`);
       }
-      if (output[p] !== c || output[p + 3] !== c) refined++;
     }
     return original;
   }
@@ -86,6 +84,5 @@ export function checkMap(width: number, height: number, viewHeight: 176 | 172,
   for (let y = 0; y < height; y += viewHeight) {
     for (let x = 0; x < width; x += viewWidth) sample(Math.min(x, width - viewWidth), Math.min(y, height - viewHeight));
   }
-  assert.ok(refined > 0, "本关没有任何轮廓细化");
   return sample;
 }

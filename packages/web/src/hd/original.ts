@@ -6,7 +6,7 @@ function expand(source: ImageData, target: ImageData) {
   refine4x(new Uint32Array(source.data.buffer), source.width, source.height, new Uint32Array(target.data.buffer));
 }
 
-/** 地图在人物入场前取样，过场、菜单和对白按原来的绘制指令逐片处理。 */
+/** 原画裁片按原作绘制指令细化，转场和底栏也可按区域读取已经合成的画面。 */
 export function originalView(ctx: CanvasRenderingContext2D, onFailure: OnFailure) {
   const buffers = new Map<number, ImageData>();
   function frame(source: HTMLCanvasElement, x = 0, y = 0, w = source.width, h = source.height) {

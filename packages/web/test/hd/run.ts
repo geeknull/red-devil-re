@@ -285,8 +285,9 @@ async function campaign(page: Page, game: Game, samples: number[]) {
   verifyStates(scene, script, trace);
   verifier.finish();
   assert.deepEqual(trace.hero, game === 1
-    ? { calls: 5702, groups: 41, fallback: 0 }
-    : { calls: 5560, groups: 49, fallback: 0 });
+    ? { calls: 5702, briefings: 0, groups: 41, fallback: 0 }
+    : { calls: 5560, briefings: 195, groups: 49, fallback: 0 });
+  if (game === 2) console.log(`二代任务简报底图另有 ${trace.hero.briefings} 次主角高清绘制`);
   console.log(`游戏${game} 连续通关实际出现主角 ${trace.hero.groups} 组，${trace.hero.calls} 次绘制均使用高清素材`);
   assert.equal(trace.levels, game === 1 ? 8 : 7);
   if (dir) {

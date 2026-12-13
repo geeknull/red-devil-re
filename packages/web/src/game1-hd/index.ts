@@ -4,11 +4,15 @@ import { originalView } from "../hd/original.ts";
 import { drawHud } from "./hud.ts";
 import { drawProp } from "./props.ts";
 import { drawVehicle } from "./vehicle.ts";
+import { terrain } from "./terrain.ts";
 import { context, load, loadCast, protect, type OnFailure } from "../hd/view.ts";
 
 /** 一代 176×208 的逻辑坐标保持不变，只有第二块画布使用四倍采样。 */
 export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure): Promise<WorldView> {
-  const [art, jeep] = await Promise.all([loadCast(), load("game1-hd/jeep.webp")]);
+  const [art, jeep, grain, peaks] = await Promise.all([
+    loadCast(), load("game1-hd/jeep.webp"), load("game1-hd/cave.webp"), load("game1-hd/valley.webp"),
+  ]);
+  const drawMap = terrain(grain, peaks);
   const ctx = context(canvas);
   const original = originalView(ctx, onFailure);
   let level: number | undefined;
@@ -18,13 +22,13 @@ export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure
       const pose = { typeId, spriteDef, frameIndex, currentFrame, orientation: 0, drawParam: 0 };
       return drawActor(ctx, pose, x, y, art) || drawVehicle(ctx, pose, x, y, jeep);
     },
-    terrain(screen, source) {
+    terrain(screen) {
       level = screen.levelIndex;
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, 176, 176);
       ctx.clip();
-      original.frame(source, 0, 0, 176, 176);
+      drawMap(ctx, screen.tileMap);
     },
     actor(actor, x, y) {
       // 未替换的角色按原队列顺序接收 drawRegion，保留原作的透明度、旋转和遮挡。

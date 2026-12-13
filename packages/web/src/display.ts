@@ -100,7 +100,7 @@ export async function prepareDisplay<View>(classic: HTMLCanvasElement, id: 1 | 2
   if (requested !== "classic") await load();
   return (game: Session & { worldView?: View }) => {
     let comparing = false;
-    const live = "两屏同步 · 原版地图与过场";
+    const live = "两屏同步 · 原地图布局，高清重绘";
     function setFrozen(value: boolean) {
       if (value && frameInfo(game, id).frame < 0) return;
       game.setFrameFrozen(value);
