@@ -6,6 +6,7 @@ import { build } from "vite";
 import { scenes } from "../pixels/cases.ts";
 import { frameVerifier, verifyStates } from "../pixels/compare.ts";
 import { loadScript } from "../pixels/fixture.ts";
+import { checkSwitch } from "./switch.ts";
 
 // 从正式 HTML 启动。测试构建只额外加载观察脚本，所有请求留在本机。
 const root = resolve(import.meta.dirname, "../..");
@@ -33,24 +34,32 @@ async function boot(page: Page, game: Game, mode: Mode, retry: boolean) {
   const hdRequests: string[] = [];
   await page.route("**/*", async route => {
     const path = new URL(route.request().url()).pathname;
-    if (/\.(png|webp)$/.test(path) || path === base + "deck/panel.js") hdRequests.push(path);
+    if (/\.(png|webp)$/.test(path)) hdRequests.push(path);
     const file = files.get(path === base ? base + "index.html" : path);
     if (file?.type === "chunk") return route.fulfill({ contentType: "text/javascript", body: file.code });
     if (file?.type === "asset") {
       const contentType = file.fileName.endsWith(".css") ? "text/css" : "text/html";
       return route.fulfill({ contentType, body: Buffer.from(file.source) });
     }
-    if (path === base + "deck/panel.js") {
-      return route.fulfill({ path: join(root, "public/deck/panel.js"), contentType: "text/javascript" });
-    }
     if (path.startsWith(base) && /^(res2?\/[A-Za-z]+\.bin|deck\/[\w-]+\.png|game[12]-hd\/[\w-]+\.webp)$/.test(path.slice(base.length))) {
       return route.fulfill({ path: join(root, "public", path.slice(base.length)) });
     }
     await route.fulfill({ status: 404 });
   });
-  if (retry) {
-    const missing = game === 1 ? "game1-hd/jeep.webp" : "game2-hd/navy.webp";
-    await page.route("**/" + missing, route => route.fulfill({ status: 404 }), { times: 1 });
+  if (retry && game === 1) {
+    await page.route("**/game1-hd/jeep.webp", route => route.fulfill({ status: 404 }), { times: 1 });
+  } else if (retry) {
+    // 二代的高清素材已由代码按图号绘制，直接模拟第二块画布初始化失败。
+    await page.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+        if (this.id === "hd-screen") {
+          HTMLCanvasElement.prototype.getContext = get;
+          throw new Error("模拟高清画布不可用");
+        }
+        return Reflect.apply(get, this, args);
+      } as typeof get;
+    });
   }
   const time = Date.UTC(2025, 0, 1);
   await page.clock.install({ time });
@@ -107,6 +116,15 @@ async function checkDownload(page: Page, game: Game, frame: number, inLevel = tr
       }
     }
   }, png.toString("base64"));
+}
+
+async function saveSheets(game: Game, pages: string[], start: number) {
+  const dir = process.env.HD_CAPTURE_DIR;
+  if (!dir) return;
+  await mkdir(dir, { recursive: true });
+  for (const [i, png] of pages.entries()) {
+    await writeFile(join(dir, `game${game}-poses-${i + start}.png`), Buffer.from(png.split(",")[1], "base64"));
+  }
 }
 
 async function keyboard(page: Page, game: Game, mode: Mode, retry: boolean) {
@@ -202,14 +220,7 @@ async function keyboard(page: Page, game: Game, mode: Mode, retry: boolean) {
   const stopped = startX + 48;
   if (mode === "compare") {
     await checkLayout(page);
-    const dir = process.env.HD_CAPTURE_DIR;
-    const sheets = await page.evaluate(game => window.contact(game), game);
-    if (dir) {
-      await mkdir(dir, { recursive: true });
-      for (const [i, png] of sheets.entries()) {
-        await writeFile(join(dir, `game${game}-poses-${i + 1}.png`), Buffer.from(png.split(",")[1], "base64"));
-      }
-    }
+    await saveSheets(game, await page.evaluate(game => window.contact(game), game), 1);
     const frozen = await image();
     const gameTime = () => page.evaluate(() => window.gameTime());
     const start = await gameTime();
@@ -286,7 +297,7 @@ async function campaign(page: Page, game: Game, samples: number[]) {
   verifier.finish();
   assert.deepEqual(trace.hero, game === 1
     ? { calls: 5702, briefings: 0, groups: 41, fallback: 0 }
-    : { calls: 5560, briefings: 195, groups: 49, fallback: 0 });
+    : { calls: 5564, briefings: 195, groups: 49, fallback: 0 });
   if (game === 2) console.log(`二代任务简报底图另有 ${trace.hero.briefings} 次主角高清绘制`);
   console.log(`游戏${game} 连续通关实际出现主角 ${trace.hero.groups} 组，${trace.hero.calls} 次绘制均使用高清素材`);
   assert.equal(trace.levels, game === 1 ? 8 : 7);
@@ -316,6 +327,15 @@ export async function runHD(game: Game, samples: number[]) {
       assert.equal(await page.locator("#err").textContent(), "");
       await page.close();
     }
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    page.on("pageerror", e => errors.push(e.stack ?? e.message));
+    await boot(page, game, "compare", false);
+    await checkSwitch(page, game);
+    await saveSheets(game, await page.evaluate(game => window.troops(game), game), 6);
+    assert.deepEqual(errors, []);
+    assert.equal(await page.locator("#err").textContent(), "");
+    await page.close();
   } finally {
     await browser.close();
   }

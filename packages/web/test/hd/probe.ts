@@ -11,7 +11,8 @@ import { checkPanel } from "../game2-hd/panel.ts";
 import type { Scene } from "../pixels/cases.ts";
 import type { Script } from "../pixels/fixture.ts";
 import { play } from "../pixels/play.ts";
-import { contact } from "./contact.ts";
+import { contact, troops } from "./contact.ts";
+import { switchRecorder } from "./switch-probe.ts";
 
 // 游戏区排除底栏。统计同一格内部的细节，另在角色叠加前核对地图。
 function checkDetail(canvas: HTMLCanvasElement, native: CanvasRenderingContext2D, frame: number) {
@@ -275,12 +276,23 @@ async function playHD(scene: Scene, script: Script, samples: number[], capture: 
 
 declare global {
   interface Window {
+    startSwitch: typeof startSwitch;
+    switchFrame: ReturnType<typeof switchRecorder>;
     contact: typeof contact;
+    troops: typeof troops;
     playHD: typeof playHD;
     gameTime: () => number;
     sendFrames: (batch: string[]) => Promise<void>;
   }
 }
+function startSwitch() {
+  const game = GameScreen.instance ?? GameCanvas.instance;
+  const first = "state" in game;
+  (first ? Game1 : Game2).random.setSeed(first ? 12345 : 54321);
+  window.switchFrame = switchRecorder(game, observeHero(game));
+}
+window.startSwitch = startSwitch;
 window.playHD = playHD;
 window.contact = contact;
+window.troops = troops;
 window.gameTime = () => (GameScreen.instance ?? GameCanvas.instance)["gameTimeMs"]();

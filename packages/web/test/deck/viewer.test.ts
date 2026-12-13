@@ -17,6 +17,7 @@ try {
   await page.route("**/*", route => {
     const url = route.request().url().split("?")[0];
     const path = files.get(url === base ? base + "index.html" : url);
+    if (/\/(cast|turns|harbor)\.png$/.test(url)) errors.push("不应加载旧样片素材 " + url);
     if (path) return route.fulfill({ path });
     errors.push(url);
     return route.fulfill({ status: 404 });
@@ -44,10 +45,22 @@ try {
   assert.equal(await current(), 569);
   const rgb = createHash("sha256");
   const headY = new Map<number, number>();
+  // 逐帧核验右屏同样没有错位，连同甲板、敌人与底栏一起比较。
+  const sheet = await page.evaluateHandle(async () => {
+    const image = new Image();
+    image.src = "./hd.webp";
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(image, 0, 0);
+    return ctx;
+  });
   for (let frame = 556; frame <= 569; frame++) {
     await page.click("#next");
     assert.equal(await current(), frame);
-    const sample = await page.evaluate(() => {
+    const sample = await page.evaluate(({ sheet, index, columns, x0, y0 }) => {
       function pixels(id: string) {
         const c = document.querySelector<HTMLCanvasElement>(id)!;
         return c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
@@ -57,11 +70,13 @@ try {
       for (let i = 0; i < classic.length; i += 4) {
         raw += String.fromCharCode(classic[i], classic[i + 1], classic[i + 2]);
       }
-      // 只在右侧游戏区寻找主角的红头巾，避开左侧对手和底部头像。
       const hd = pixels("#hd");
+      const tile = sheet.getImageData(index % columns * 704, Math.floor(index / columns) * 816, 704, 816);
+      if (!hd.every((p, i) => tile.data[i] === p)) throw new Error(`高清第 ${index + 1} 帧与取样不符`);
+      // 以原包锚点限定红帽搜索范围，避开下层舱门的红灯。
       let count = 0, sum = 0;
-      for (let y = 32 * 4; y < 156 * 4; y++) {
-        for (let x = 100 * 4; x < 176 * 4; x++) {
+      for (let y = (y0 - 40) * 4; y < y0 * 4; y++) {
+        for (let x = (x0 - 23) * 4; x < (x0 + 16) * 4; x++) {
           const i = (y * 704 + x) * 4;
           if (hd[i] > 160 && hd[i + 1] < 60 && hd[i + 2] < 90) {
             sum += y;
@@ -70,13 +85,16 @@ try {
         }
       }
       return { rgb: btoa(raw), count, y: sum / count / 4 };
+    }, {
+      sheet, index: frame - 556, columns: trace.columns,
+      x0: trace.frames[frame - 556].screenX, y0: trace.frames[frame - 556].screenY,
     });
     rgb.update(sample.rgb, "base64");
     assert(sample.count > 20, `高清 F${frame} 未见主角`);
     headY.set(frame, Math.round(sample.y));
   }
   assert.equal(rgb.digest("hex"), trace.rgbHash, "经典画布 14 帧 RGB 应匹配原始 JAR");
-  // 只在姿态相同的相邻帧检查头巾位移，允许描边带来一个原生像素的偏差。
+  // 只在姿态相同的相邻帧检查红帽位移，允许描边带来一个原生像素的偏差。
   for (const f of [563, 565, 566, 567, 568]) {
     const expected = trace.frames[f - 556].screenY - trace.frames[f - 557].screenY;
     assert(Math.abs(headY.get(f)! - headY.get(f - 1)! - expected) <= 1, `F${f} 角色应移动 ${expected} 像素`);
@@ -108,7 +126,7 @@ try {
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `移动端${name}视图横向溢出`);
   }
   assert.deepEqual(errors, []);
-  console.log("甲板样片通过，经典 14 帧 RGB、高清人物位移、循环步进、播放暂停和移动端宽度");
+  console.log("甲板样片通过，经典 14 帧 RGB、高清 14 帧 RGBA、红帽位移、循环步进、播放暂停和移动端宽度");
 } finally {
   await browser.close();
 }

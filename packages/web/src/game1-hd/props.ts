@@ -1,6 +1,7 @@
 import type { ActorBase } from "../../../game1/src/ActorBase.ts";
 import { ActorType, FLIP_VERTICAL_BIT, MIRROR_FLAG, SEQUENCE_MASK } from "../../../game1/src/constants.ts";
 
+type PropFrame = Pick<ActorBase, "typeId" | "orientation" | "spriteDef" | "frameIndex" | "currentFrame">;
 type Ctx = CanvasRenderingContext2D;
 const ink = "#111a1d";
 
@@ -29,7 +30,7 @@ const supplyColors = [
 ];
 
 /** 三种补给分别横搭、斜放、成簇摆放。按原拼帧叠到箱口，保留垂到正面的部分。 */
-function supply(c: Ctx, actor: ActorBase, pose: number) {
+function supply(c: Ctx, actor: PropFrame, pose: number) {
   for (let j = 0; j < 6; j++) {
     box(c, ink, j, j, 32, 24);
     box(c, j < 2 ? "#ac6a31" : "#462f1d", j + 2, j + 1, 29, 1);
@@ -212,7 +213,7 @@ function radio(c: Ctx, pose: number) {
 }
 
 /** 仅描绘本次原画可见的物件，沿用原拼帧偏移及前后顺序，拾取和闪烁由游戏控制。 */
-export function drawProp(ctx: Ctx, actor: ActorBase, x: number, y: number): boolean {
+export function drawProp(ctx: Ctx, actor: PropFrame, x: number, y: number): boolean {
   const type = actor.typeId;
   if (actor.orientation || !props.has(type)) return false;
   const def = actor.spriteDef;

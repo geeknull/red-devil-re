@@ -1,3 +1,4 @@
+import type { RegionLayer } from "@red-devil/j2me-shim";
 import type { ActorBase } from "../../../game2/src/ActorBase.ts";
 import { ActorType, FLIP_VERTICAL_BIT, MIRROR_FLAG, SEQUENCE_MASK } from "../../../game2/src/constants.ts";
 
@@ -50,7 +51,7 @@ function hull(ctx: CanvasRenderingContext2D, group: number) {
   for (let x = -21; x < 55; x += 6) strip("#7294a6", x, -5, 0.75, 0.75);
 }
 
-export function drawVehicle(ctx: CanvasRenderingContext2D, actor: ActorBase, x: number, y: number): boolean {
+export function drawVehicle(ctx: CanvasRenderingContext2D, actor: ActorBase, x: number, y: number, drawWave: RegionLayer["draw"]): boolean {
   // 19 号还共用直升机与沉没动画。沉没首帧也用组 8，必须先判动作。
   if (actor.typeId !== ActorType.HelicopterBoss || (actor.actionCode & FLIP_VERTICAL_BIT)) return false;
   const action = actor.actionCode & SEQUENCE_MASK;
@@ -74,9 +75,8 @@ export function drawVehicle(ctx: CanvasRenderingContext2D, actor: ActorBase, x: 
   hull(ctx, group);
   ctx.restore();
   const w = sheet["cellWidth"][wave], h = sheet.cellHeight[wave];
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(image.source(), sheet["cellSrcX"][wave], sheet["cellSrcY"][wave], w, h,
-    def.groupTileOffsetX[group][last], def.groupTileOffsetY[group][last], w, h);
+  ctx.translate(def.groupTileOffsetX[group][last], def.groupTileOffsetY[group][last]);
+  drawWave(image, sheet["cellSrcX"][wave], sheet["cellSrcY"][wave], w, h);
   ctx.restore();
   return true;
 }

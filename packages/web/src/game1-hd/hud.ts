@@ -1,100 +1,97 @@
 import type { GameScreen } from "../../../game1/src/GameScreen.ts";
+import { Hero } from "../hd/hero.ts";
+import { panel } from "../hd/hud.ts";
 
-// 数字每行 5 位，按 7 行绘制。所有平台使用同一套点阵，不依赖系统字体。
-const digits = [
-  [14, 27, 27, 27, 27, 27, 14], [4, 12, 28, 12, 12, 12, 30],
-  [30, 3, 3, 14, 24, 24, 31], [30, 3, 3, 14, 3, 3, 30],
-  [6, 14, 22, 22, 31, 6, 6], [31, 24, 24, 30, 3, 3, 30],
-  [14, 24, 24, 30, 27, 27, 14], [31, 3, 3, 6, 12, 12, 12],
-  [14, 27, 27, 14, 27, 27, 14], [14, 27, 27, 15, 3, 3, 14],
-];
+// image.bin 第 3 张的四块面板。沿用原图中扬声器、人物、计数和右侧小窗的位置。
+const paintPlate = panel(false, hud => {
+  const c = hud.ctx;
+  const black = "#030304";
+  const metal = hud.wash(179, 205, "#ceb5bd", "#bda594", "#847b7b", "#847b7b", "#423939", "#843100");
+  const glass = hud.wash(181, 205, "#00392d", "#004a39", "#004a39", "#003e31");
+  hud.box(0, 176, 176, 32, black);
+  hud.box(1, 177, 174, 30, hud.wash(177, 207, "#ceb5bd", "#847b7b", "#bda594"));
+  hud.box(1, 177, 174, .45, "#fff");
+  hud.box(2, 178, 172, 28, black);
+  for (const [x, w] of [[3, 11], [19, 52], [73, 62], [137, 36]]) {
+    hud.box(x, 179, w, 26, metal);
+    hud.box(x, 179, w, .65, "#fff");
+    hud.box(x, 179, .6, 25.5, "#ceb5bd");
+    hud.box(x + w - .8, 180, .8, 25, "#423939");
+    hud.box(x + 1, 204.4, w - 2, .6, "#702c09");
+  }
+  hud.box(17, 178, 1, 26, hud.wash(178, 205, "#fff", "#ceb5bd", "#847b7b"));
+  // 左端圆孔与指示灯。
+  hud.shape("M3.7 185.8Q4.2 180 8.7 180Q13.6 180.2 13.5 186V192.8H3.7Z",
+    hud.wash(180, 193, "#ceb5bd", "#bda594", "#847b7b"), .45);
+  for (const [x, y] of [[6.5, 183.4], [10.4, 183.4], [8.5, 185.5], [6.5, 187.6], [10.4, 187.6]]) {
+    c.fillStyle = "#423939";
+    c.beginPath();
+    c.arc(x, y, 1.12, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = black;
+    c.beginPath();
+    c.arc(x, y - .25, .8, 0, Math.PI * 2);
+    c.fill();
+  }
+  hud.line("M4.6 183Q5 180.5 8.9 180.5", "#fff", .45);
+  hud.box(4, 195, 10, 10, black);
+  hud.box(5, 196, 8, 8, hud.wash(196, 204, "#fff", "#847b7b", "#423939", "#bda594", "#843100"));
+  hud.line("M5.5 202L8.9 203.3 12.6 201.8", "#ceb5bd", .5);
 
-/** 底栏沿用一代布局和闪烁周期。三种选择图标取本帧原屏，计数与体力使用原作的显示规则。 */
-export function drawHud(ctx: CanvasRenderingContext2D, screen: GameScreen, frame: HTMLCanvasElement, cast: HTMLImageElement) {
-  ctx.save();
-  ctx.translate(0, 176);
-  function rect(x: number, y: number, w: number, h: number, color: string) {
-    ctx.fillStyle = color;
-    ctx.fillRect(x, y, w, h);
-  }
-  function inset(x: number, y: number, w: number, h: number) {
-    rect(x, y + 0.5, w, h, "#80766a");
-    rect(x, y, w, h, "#171619");
-    rect(x + 0.75, y + 0.75, w - 1.5, h - 1.5, "#070e10");
-  }
-  function digit(n: number, x: number, y: number, alert = false) {
-    for (let row = 0; row < 7; row++) {
-      const color = alert ? "#ee6247" : row < 2 ? "#ffe898" : row < 6 ? "#ffc548" : "#eb8837";
-      const bits = digits[n]?.[row] ?? 0;
-      for (let i = 0; i < 5; i++) if (bits & (16 >> i)) rect(x + 1.25 * i, y + 1.25 * row, 1.25, 1.25, color);
-    }
-  }
-  function pair(n: number, x: number, alert = false) {
-    digit(Math.floor(n / 10), x, 6, alert);
-    digit(n % 10, x + 8, 6, alert);
-  }
+  // 原作小头像的青色外框、竖天线和肩章，裁到血条上方。
+  hud.shape("M23.2 180H63.3L68 184.3V198.5H22.6V184.7L27 180Z", black, 0);
+  hud.shape("M28 181H63L67 185V198H23.8V185Z", glass, 0);
+  c.save();
+  c.beginPath();
+  c.rect(23, 181, 44, 17);
+  c.clip();
+  const contour = "M34.3 199V196L38.4 193V181.6H40.4V185.7L45.7 181.7Q49.1 180.5 53.8 185.6L56 189.3 53 197.9";
+  hud.line(contour, "#087b63", 3);
+  hud.line(contour, "#42d6c6", .88);
+  hud.box(38.9, 182, .7, 12, "#00312b");
+  hud.shape("M36 198L37 195 40 194 46 196 48 199Z", "#ffce08", 1.3);
+  hud.shape("M37 198V195H39L38.7 196.5 41.4 197 42.2 198Z", "#ff2100", 0);
+  const hero = new Hero(hud);
+  hero.at(42.4, 183, () => hero.head(), .91);
+  c.restore();
+  hud.box(23, 199, 46, 1, "#fff");
+  hud.box(24, 200, 42, 4, black);
+  hud.box(25, 201, 40, 2, "#004a39");
 
-  rect(0, 0, 176, 32, "#110f13");
-  rect(0, 1, 176, 29.5, "#4a4340");
-  rect(0, 1, 176, 1, "#968674");
-  rect(0, 2, 176, 0.5, "#6a605a");
-  rect(0, 28, 176, 2, "#332e2f");
-  for (const x of [2, 69, 134, 172]) {
-    for (const y of [3.5, 26.5]) {
-      rect(x, y, 2, 2, "#211e23");
-      rect(x + 0.25, y, 1.5, 1.25, "#a29584");
-      rect(x + 0.5, y + 0.5, 1, 0.5, "#51453e");
-    }
-  }
-
-  // 头像与十格体力。临界色与原作的 4 和 7 两个阈值一致。
-  inset(6, 4, 60.5, 24);
-  rect(7, 5, 58.5, 22, "#152628");
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(7, 5, 29, 22);
-  ctx.clip();
-  ctx.imageSmoothingEnabled = true;
-  ctx.translate(36, 5);
-  ctx.scale(-1, 1);
-  ctx.drawImage(cast, 556, 46, 173, 132, 0, 0, 29, 22);
-  ctx.restore();
-  rect(36, 5, 29.5, 22, "#0b1618");
-  // 原屏在计数到 4 的帧末将计数器复位为 -1。
-  const blink = screen.hudBlinkCounter === -1 || screen.hudBlinkCounter > 1;
-  const indicator = blink ? "#ee694a" : "#793a33";
-  for (let i = 0; i < 4; i++) rect(38 + i, 10.5 + i, 8 - i * 2, 1, indicator);
-  ctx.fillStyle = "#ccdad3";
-  ctx.font = "bold 6px monospace";
-  ctx.textAlign = "right";
-  ctx.textBaseline = "top";
-  ctx.fillText("M-0" + (screen.levelIndex + 1), 63.5, 10);
-  const hp = screen.player.health;
-  const color = hp >= 7 ? "#80d26c" : hp >= 4 ? "#f9b745" : "#ee5441";
-  for (let n = 0; n < 10; n++) {
-    const x = 38 + 2.625 * n;
-    rect(x, 20, 2.25, 4, n < hp ? color : "#344143");
-    if (n < hp) rect(x, 23, 2.25, 1, "rgba(0,0,0,.24)");
-  }
-
-  const player = screen.player;
-  inset(73, 4, 59, 13);
-  if (player.magazineAmmo || blink) pair(player.magazineAmmo, 81, !player.magazineAmmo);
-  for (let i = 0; i < 7; i++) rect(104 - i, 7 + i, 2, 1, "#9b9c8d");
-  pair([99, player.ammoReserveB, player.ammoReserveC][player.weaponIndex], 110);
+  hud.box(79, 180, 49, 14, black);
+  hud.box(80, 181, 47, 12, glass);
+  hud.glyph(100, 184, 10);
   for (let i = 0; i < 3; i++) {
-    const x = 73 + i * 20;
-    inset(x, 18, 19, 10);
-    if (blink && player.weaponIndex === i) rect(x, 18, 19, 10, "#61cbba");
-    rect(x + 0.75, 18.75, 17.5, 8.5, "#070e10");
-    ctx.drawImage(frame, 77 + i * 20, 196, 15, 8, x + 2, 19, 15, 8);
+    const x = 76 + 20 * i;
+    hud.box(x - 1, 194, 18, .75, "#fff");
+    hud.box(x, 195, 17, 11, black);
+    hud.box(x + 1, 196, 15, 9, glass);
+    hud.slot(x + 3, 198, i);
   }
-  inset(138, 4, 32.5, 24);
-  ctx.drawImage(frame, 142, 185, 10, 10, 141, 11, 10, 10);
-  for (let i = 0; i < 5; i++) {
-    rect(153 + i, 14 + i, 1, 1, "#b7b5a0");
-    rect(153 + i, 18 - i, 1, 1, "#b7b5a0");
-  }
-  digit(screen.levelIndex === 4 ? 9 : player.grenadeCount, 161, 11.75);
+  hud.box(139, 181, 32.5, 18, "#423939");
+  hud.box(141, 182, 29, 15, black);
+  hud.box(142, 183, 27, 13, glass);
+  hud.box(141, 198, 29, 1, "#ceb5bd");
+  hud.item(142, 185);
+  hud.glyph(152, 186, 11);
+  for (const x of [139, 151, 168]) hud.line(`M${x} 203.5l1.4-1.2 1.7.2`, "#843100", .76);
+});
+
+/** 一代逻辑在本帧绘制结束时把闪烁计数 4 重置为 -1。 */
+export function drawHud(ctx: CanvasRenderingContext2D, screen: GameScreen, _source: HTMLCanvasElement) {
+  ctx.save();
+  const hud = paintPlate(ctx);
+  const p = screen.player;
+  const hp = Math.max(0, Math.min(10, p.health));
+  const color = hp >= 7 ? "#00ff00" : hp >= 4 ? "#c8c800" : "#ff0000";
+  hud.box(25, 201, hp * 4, 2, color);
+  hud.box(25, 201, hp * 4, .25, "#ffffff66");
+  hud.box(25, 202.5, hp * 4, .5, "#00000042");
+  const blink = screen.hudBlinkCounter === -1 || screen.hudBlinkCounter > 1;
+  hud.arrow(6.5, 199, blink);
+  if (blink) hud.select(76 + p.weaponIndex * 20, 195, 16, 10);
+  if (p.magazineAmmo || blink) hud.count(98, 184, p.magazineAmmo, !p.magazineAmmo);
+  hud.count(126, 184, [99, p.ammoReserveB, p.ammoReserveC][p.weaponIndex]);
+  hud.glyph(161, 186, screen.levelIndex === 4 ? 9 : p.grenadeCount);
   ctx.restore();
 }

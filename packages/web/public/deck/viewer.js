@@ -1,5 +1,3 @@
-import { drawScene } from "./stage.js";
-
 const byId = id => document.getElementById(id);
 const status = byId("status");
 const scrub = byId("scrub");
@@ -7,20 +5,24 @@ const play = byId("play");
 
 async function loadImage(name) {
   const img = new Image();
-  img.src = "./" + name + ".png";
+  img.src = "./" + name;
   await img.decode();
-  return [name, img];
+  return img;
 }
 
 async function boot() {
-  const [trace, assets] = await Promise.all([
+  const [trace, classic, hd] = await Promise.all([
     fetch("./trace.json").then(response => response.json()),
-    Promise.all(["classic", "cast", "turns", "harbor"].map(loadImage)),
+    loadImage("classic.png"), loadImage("hd.webp"),
   ]);
-  const images = Object.fromEntries(assets);
-  const { frames, frameMs, width, height, columns } = trace;
-  const classic = byId("classic").getContext("2d");
-  const hd = byId("hd").getContext("2d");
+  const { frames, frameMs, columns } = trace;
+  const sheets = [[byId("classic").getContext("2d"), classic], [byId("hd").getContext("2d"), hd]];
+  for (const [ctx, image] of sheets) {
+    if (image.naturalWidth !== columns * ctx.canvas.width ||
+        image.naturalHeight !== Math.ceil(frames.length / columns) * ctx.canvas.height) {
+      throw new Error("帧表尺寸不符");
+    }
+  }
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const first = frames[0].frame;
   let current = 0, rate = 1, timer = null;
@@ -28,9 +30,11 @@ async function boot() {
   function draw(index) {
     current = (index + frames.length) % frames.length;
     const data = frames[current];
-    classic.drawImage(images.classic, current % columns * width, Math.floor(current / columns) * height,
-      width, height, 0, 0, width, height);
-    drawScene(hd, images, data);
+    for (const [ctx, image] of sheets) {
+      const { width, height } = ctx.canvas;
+      ctx.drawImage(image, current % columns * width, Math.floor(current / columns) * height,
+        width, height, 0, 0, width, height);
+    }
     scrub.value = data.frame;
     byId("frame").textContent = "F" + data.frame;
   }

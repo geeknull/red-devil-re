@@ -1,16 +1,17 @@
 // 浏览器测试专用。按原包动作表枚举可达的拼帧，原版和高清各画一次，不推进游戏。
 import { Graphics, Image } from "@red-devil/j2me-shim";
 import { GameScreen } from "../../../game1/src/GameScreen.ts";
+import { SpriteDef as First } from "../../../game1/src/SpriteDef.ts";
+import { SpriteDef as Second } from "../../../game2/src/SpriteDef.ts";
 import { SpriteAtlas } from "../../../game1/src/SpriteAtlas.ts";
 import { GameCanvas } from "../../../game2/src/GameCanvas.ts";
 import { drawActor as drawFirst } from "../../src/game1-hd/actors.ts";
 import { drawActor as drawSecond } from "../../src/game2-hd/actors.ts";
-import { load, loadCast } from "../../src/hd/view.ts";
 
 type Sample = { group: number; action: number; frame: number };
 type Draw = (sample: Sample, original: Graphics, hd: CanvasRenderingContext2D) => boolean;
 
-// 两代全身、闪光和抛出物件在原坐标系合计覆盖 x[-22,41)、y[-60,15)。
+// 两代全身、闪光和抛出物件在原坐标系合计覆盖 x[-29,41)、y[-60,15)。
 const width = 76, height = 84, x = 30, y = 64, scale = 3;
 const columns = 3, perPage = columns * 4, cellW = width * scale, labelH = 28, rowH = height * scale + labelH;
 
@@ -23,12 +24,43 @@ function surface(w: number, h: number) {
   return ctx;
 }
 
-function sheets(table: Int16Array[], expected: number, draw: Draw): string[] {
+// 对照原画的不透明区域和红色帽面。允许衣褶、帽徽和边缘抗锯齿改变。
+function checkShape(classic: CanvasRenderingContext2D, hd: CanvasRenderingContext2D, group: number) {
+  const a = classic.getImageData(0, 0, width, height).data;
+  const b = hd.getImageData(0, 0, cellW, height * scale).data;
+  let red = 0, found = 0, shared = 0, area = 0, cap = 0;
+  const isRed = (p: Uint8ClampedArray, i: number) =>
+    p[i + 3] > 160 && p[i] > 140 && p[i + 1] < 60 && p[i + 2] < 75;
+  for (let i = 0; i < width * height; i++) {
+    const x = i % width * scale, y = Math.floor(i / width) * scale;
+    const j = 4 * ((y + 1) * cellW + x + 1);
+    const orig = a[4 * i + 3] >= 128, newArt = b[j + 3] >= 128;
+    if (orig || newArt) area++;
+    if (orig && newArt) shared++;
+    if (isRed(b,j)) cap++;
+    if (!isRed(a,4 * i)) continue;
+    red++;
+    let nearby = false;
+    for (let dy = -2 * scale; dy <= 2 * scale && !nearby; dy++) {
+      for (let dx = -2 * scale; dx <= 2 * scale; dx++) {
+        if (isRed(b, j + (dy * cellW + dx) * 4)) nearby = true;
+      }
+    }
+    if (nearby) found++;
+  }
+  // 轮廓交并比按原生格中心计算。最小一顶是二代侧身抬腕，常有手臂挡住半边帽面。
+  if (!area || shared < .68 * area) throw new Error(`主角拼帧 ${group} 轮廓偏离原图 ${shared}/${area}`);
+  if (!red || cap < 10 || found < red * .52) {
+    throw new Error(`主角拼帧 ${group} 红色区域过小或偏移 ${cap} 格，原位命中 ${found}/${red}`);
+  }
+}
+
+function sheets(table: Int16Array[], expected: number, draw: Draw, role = "主角"): string[] {
   const unique = new Map<number, Sample>();
   table.forEach((frames, action) => frames.forEach((group, frame) => {
     if (!unique.has(group)) unique.set(group, { group, action, frame });
   }));
-  if (unique.size !== expected) throw new Error(`原包主角拼帧数量变更，预期 ${expected}，实际 ${unique.size}`);
+  if (unique.size !== expected) throw new Error(`原包${role}拼帧数量变更，预期 ${expected}，实际 ${unique.size}`);
   const samples = [...unique.values()].sort((a, b) => a.group - b.group);
   const frames = new Map<string, number>();
   const results: string[] = [];
@@ -49,16 +81,17 @@ function sheets(table: Int16Array[], expected: number, draw: Draw): string[] {
       classic.save(); // 原版拼帧器每次 setClip 都会替换当前裁剪。
       const drawn = draw(sample, new Graphics(classic, width, height), hd);
       classic.restore();
-      if (!drawn) throw new Error(`主角拼帧 ${sample.group} 缺少高清姿势`);
+      if (!drawn) throw new Error(`${role}拼帧 ${sample.group} 缺少高清姿势`);
+      if (role === "主角") checkShape(classic, hd, sample.group);
       const png = hd.canvas.toDataURL();
-      if (png === blank) throw new Error(`主角拼帧 ${sample.group} 高清画面为空`);
+      if (png === blank) throw new Error(`${role}拼帧 ${sample.group} 高清画面为空`);
       const duplicate = frames.get(png);
-      if (duplicate !== undefined) throw new Error(`主角拼帧 ${duplicate} 和 ${sample.group} 被合成相同画面`);
+      if (duplicate !== undefined) throw new Error(`${role}拼帧 ${duplicate} 和 ${sample.group} 被合成相同画面`);
       frames.set(png, sample.group);
       sheet.fillStyle = "#272b30";
       sheet.fillRect(left, top, cellW * 2, labelH);
       sheet.fillStyle = "#f0f2f4";
-      sheet.fillText(`组 ${sample.group}  原版`, left + 10, top + 19);
+      sheet.fillText(`${role} 组 ${sample.group}  原版`, left + 10, top + 19);
       sheet.fillStyle = "#ffda87";
       sheet.fillText("高清", left + cellW + 8, top + 19);
       sheet.fillStyle = "#bdc4ca";
@@ -74,9 +107,30 @@ function sheets(table: Int16Array[], expected: number, draw: Draw): string[] {
   return results;
 }
 
+// 非主角的部分图集在首关没有加载。只在独立页面结束回放后取样，用完即关闭页面。
+export function troops(game: 1 | 2) {
+  if (game === 1) {
+    return ["侦察兵", "士兵"].flatMap((name, i) => {
+      const typeId = i + 1, def = First.loadFromBin(typeId)!;
+      return sheets(def["sequencePoseIndices"], 15, ({ action, frame }, original, hd) => {
+        def.paintSequenceFrame(original, x, y, action, frame, 0, 0);
+        return drawFirst(hd, { typeId, spriteDef: def, frameIndex: action, currentFrame: frame,
+          drawParam: 0, orientation: 0 }, x, y);
+      }, name);
+    });
+  }
+  return [1, 2, 3, 4, 6].flatMap((typeId, i) => {
+    const def = Second.loadFromArchive(typeId)!;
+    const palette = typeId === 6 ? 0 : 1;
+    return sheets(def["actionFrameGroups"], [19, 5, 19, 8, 1][i], ({ action, frame }, original, hd) => {
+      def.drawFrame(original, x, y, action, frame, palette, 0);
+      return drawSecond(hd, { typeId, spriteDef: def, actionCode: action, frameIndex: frame, palette }, x, y);
+    }, ["步兵", "乘员", "投掷兵", "哨兵", "军官"][i]);
+  });
+}
+
 /** 在首关已载入人物后调用。仅借用精灵定义，不调用 player.paint 或构造新演员。 */
 export async function contact(game: 1 | 2): Promise<string[]> {
-  const cast = await loadCast();
   if (game === 1) {
     const hero: GameScreen["player"] = Object.create(GameScreen.instance.player);
     const def = hero.spriteDef;
@@ -87,14 +141,13 @@ export async function contact(game: 1 | 2): Promise<string[]> {
         hero.frameIndex = action;
         hero.currentFrame = frame;
         def.paintSequenceFrame(original, x, y, action, frame, hero.drawParam, hero.orientation);
-        return drawFirst(hd, hero, x, y, cast);
+        return drawFirst(hd, hero, x, y);
       });
     } finally {
       SpriteAtlas.pixelBuffer.set(pixels);
       Image["synthSeq"] = serial;
     }
   }
-  const art = { ...cast, navy: await load("game2-hd/navy.webp") };
   const hero: GameCanvas["player"] = Object.create(GameCanvas.instance.player);
   // drawCell 会写入 currentImage，给样本独立的图集对象，原角色继续使用游戏的图集。
   const def: typeof hero.spriteDef = Object.create(hero.spriteDef);
@@ -104,6 +157,6 @@ export async function contact(game: 1 | 2): Promise<string[]> {
     hero.actionCode = action;
     hero.frameIndex = frame;
     def.drawFrame(original, x, y, action, frame, hero.palette, hero.drawAlpha);
-    return drawSecond(hd, hero, x, y, art);
+    return drawSecond(hd, hero, x, y);
   });
 }

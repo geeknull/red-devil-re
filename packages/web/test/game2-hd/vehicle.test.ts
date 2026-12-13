@@ -47,13 +47,11 @@ function check(action: number, index: number) {
       vertex(x, y); vertex(x + w, y + h);
       if (w === 7 && h === 11) vents.push(transform[1] + y);
     },
-    drawImage(_img: unknown, u: number, v: number, w: number, h: number, x: number, y: number, dw: number, dh: number) {
-      const mirror = transform[2] < 0;
-      assert.deepEqual([dw, dh], [w, h]);
-      waves.push([u, v, w, h, mirror ? 2 : 0, transform[0] + (mirror ? -x - w : x), transform[1] + y]);
-    },
   } as unknown as CanvasRenderingContext2D;
-  assert(drawVehicle(ctx, actor, 87, 159));
+  assert(drawVehicle(ctx, actor, 87, 159, (_, u, v, w, h) => {
+    const mirror = transform[2] < 0;
+    waves.push([u, v, w, h, mirror ? 2 : 0, transform[0] - (mirror ? w : 0), transform[1]]);
+  }));
   assert.deepEqual(body, bounds);
   assert.deepEqual(waves, [wave]);
   assert.deepEqual(vents, parts.filter(p => p[2] === 7 && p[3] === 10).map(p => p[6]));
@@ -70,5 +68,5 @@ for (const flip of [0, MIRROR_FLAG]) {
 for (const [type, action] of [[19, 0], [19, MIRROR_FLAG | 5], [18, 1], [19, FLIP_VERTICAL_BIT | 1]]) {
   const actor = new ActorBase(type, def);
   actor.setAction(action);
-  assert.equal(drawVehicle({} as CanvasRenderingContext2D, actor, 87, 159), false);
+  assert.equal(drawVehicle({} as CanvasRenderingContext2D, actor, 87, 159, () => assert.fail()), false);
 }

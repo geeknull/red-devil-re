@@ -1,7 +1,7 @@
 import type { WorldView } from "../../../game2/src/GameCanvas.ts";
-import { LevelSubState, UiState } from "../../../game2/src/constants.ts";
-import { PlayerActor } from "../../../game2/src/PlayerActor.ts";
-import { context, load, loadCast, protect, type OnFailure } from "../hd/view.ts";
+import { LevelSubState } from "../../../game2/src/constants.ts";
+import { drawHud } from "./hud.ts";
+import { context, protect, type OnFailure } from "../hd/view.ts";
 import { drawActor } from "./actors.ts";
 import { drawProp } from "./props.ts";
 import { originalView } from "../hd/original.ts";
@@ -10,25 +10,37 @@ import { drawTerrain } from "./terrain.ts";
 
 /** 二代的可玩区只有 172 行，底部 32 行在战斗面板和任务对话之间切换。 */
 export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure): Promise<WorldView> {
-  const panel = import.meta.env.BASE_URL + "deck/panel.js?v=2";
-  const [navy, people, { drawPanel }] = await Promise.all([
-    load("game2-hd/navy.webp"), loadCast(), import(/* @vite-ignore */ panel),
-  ]);
-  const art = { navy, ...people };
   const ctx = context(canvas);
-  const original = originalView(ctx, onFailure);
-  let scene: number | undefined;
+  const original = originalView(ctx, onFailure, 2);
+  let scene: number | "briefing" | undefined;
+  const transition = () => scene === LevelSubState.TransitionOut || scene === LevelSubState.TransitionIn;
+  function finishTerrain() {
+    if (transition()) {
+      // 原包 fillBlackBand 在这两个状态填满 0–171 行。直接填黑，避免把原头像留在高清头像背后。
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, 176, 172);
+    } else {
+      ctx.restore();
+    }
+  }
   const renderer: WorldView = {
-    story: original.layer,
+    story: {
+      ...original.layer,
+      clipped(clip, paint) {
+        if (scene !== "briefing") return original.layer.clipped(clip, paint);
+        // 简报展开时原包还会调用一次 renderHud。跳过面板和越出面板的第 14 格头像，
+        // 让简报边框、文字和路线图照常绘制。全屏裁剪的闪烁选框也统一交给 present。
+        if (clip.y >= 172 || (clip.x === 12 && clip.y === 164 && clip.w === 21 && clip.h === 31)) return;
+        original.layer.clipped({ ...clip, h: Math.min(clip.h, 172 - clip.y) }, paint);
+      },
+    },
     illustration(spriteDef, x, y, actionCode, frameIndex) {
-      return drawActor(ctx, { typeId: 0, spriteDef, actionCode, frameIndex, palette: 0 }, x, y, art);
+      return drawActor(ctx, { typeId: 0, spriteDef, actionCode, frameIndex, palette: 0 }, x, y);
     },
     backdrop(source) {
-      // 简报展开前也能看到甲板。先结束游戏区裁剪，供后续对白和边框覆盖。
-      if (scene === undefined) return original.frame(source);
-      ctx.restore();
-      scene = undefined;
-      original.frame(source, 0, 172, 176, 32);
+      if (scene === undefined) original.frame(source, 0, 0, 176, 172);
+      else finishTerrain();
+      scene = "briefing";
     },
     dialogue() {
       if (scene === undefined) return;
@@ -37,9 +49,9 @@ export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure
       return original.layer;
     },
     terrain(game, map) {
-      if (game.uiState !== UiState.InGame && game.uiState !== UiState.MissionBrief) return;
+      // tick 可提前切到结算状态，这一帧仍会进入 scene.render 并画完最后一次场景和底栏。
       scene = game.scene.subState;
-      if (scene === LevelSubState.TransitionOut || scene === LevelSubState.TransitionIn) return;
+      if (transition()) return;
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, 176, 172);
@@ -48,32 +60,18 @@ export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure
       return original.layer;
     },
     actor(actor, x, y) {
-      return drawActor(ctx, actor, x, y, art) || drawProp(ctx, actor, x, y) || drawVehicle(ctx, actor, x, y);
+      return drawActor(ctx, actor, x, y) || drawProp(ctx, actor, x, y) || drawVehicle(ctx, actor, x, y, original.layer.draw);
     },
     present(game, source) {
       if (scene === undefined) return;
+      if (scene !== "briefing") finishTerrain();
       const state = scene;
       scene = undefined;
-      if (state === LevelSubState.TransitionOut || state === LevelSubState.TransitionIn) {
-        original.frame(source);
-        return;
-      }
-      ctx.restore();
       if (state === LevelSubState.BossScript) {
         original.frame(source, 0, 170, 176, 34);
         return;
       }
-      const weapon = game.player.currentWeaponIndex;
-      ctx.save();
-      ctx.resetTransform();
-      ctx.imageSmoothingEnabled = true;
-      drawPanel(ctx, people.cast, {
-        weapon, health: game.player.health, hudFlash: game.globalFrame % 4 > 1,
-        magazineAmmo: Math.max(0, PlayerActor.ammoCurrent[weapon]),
-        reserve: Math.max(0, PlayerActor.ammoReserve[weapon]),
-        grenadeCount: PlayerActor.ammoCurrent[2],
-      });
-      ctx.restore();
+      drawHud(ctx, game, source);
     },
   };
   const isolate = protect(onFailure);

@@ -7,15 +7,6 @@ export async function load(path: string) {
   return image;
 }
 
-export async function loadCast() {
-  const [cast, turns, action, stance, low, legs, events, guards, scout, reactions] = await Promise.all([
-    load("deck/cast.png"), load("deck/turns.png"), load("game1-hd/action.webp"), load("game1-hd/stance.webp"),
-    load("game1-hd/low.webp"), load("game1-hd/legs.webp"), load("game1-hd/events.webp"),
-    load("game1-hd/guards.webp"), load("game1-hd/scout.webp"), load("game1-hd/reactions.webp"),
-  ]);
-  return { cast, turns, action, stance, low, legs, events, guards, scout, reactions };
-}
-
 export function context(canvas: HTMLCanvasElement) {
   // 绘制中断后重试，清空前一轮可能未恢复的变换和裁剪。
   canvas.width = 704;
