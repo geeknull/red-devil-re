@@ -1,11 +1,18 @@
 // 以 704×816 画布为准。左侧头像复用站立姿势，数值和选择框独立于镜头。
 const font = {
   0: [14,17,19,21,25,17,14],
+  1: [4,12,4,4,4,4,14],
+  2: [14,17,1,2,4,8,31],
+  3: [30,1,1,14,1,1,30],
+  4: [2,6,10,18,31,2,2],
   5: [31,16,30,1,1,17,14],
+  6: [6,8,16,30,17,17,14],
+  7: [31,1,2,4,8,8,8],
+  8: [14,17,17,14,17,17,14],
   9: [14,17,17,15,1,2,12],
   "/": [1,1,2,4,8,16,16],
 };
-const healthColors = ["#ef483e","#fc812b","#ffaf2a","#fee43d","#d8ee27","#9ddc18","#55ce24","#29de47"];
+const healthColors = ["#ef483e","#fc812b","#ffaf2a","#fee43d","#d8ee27","#9ddc18","#55ce24","#29de47","#31df74","#35e299"];
 
 export function drawPanel(ctx, cast, frame) {
   function rect(x, y, w, h, color) {
@@ -60,14 +67,14 @@ export function drawPanel(ctx, cast, frame) {
   ctx.drawImage(cast, 564, 45, 164, 121, 0, 0, 190, 141);
   ctx.restore();
   for (let i=0; i<frame.health; i++) {
-    const h = 10 + i*10;
-    rect(87+i*16, 786-h, 17, h+8, "#06141a");
-    rect(90+i*16, 789-h, 12, h, healthColors[i]);
-    rect(90+i*16, 789-h, 12, 2, "#ffffff61");
+    const h = 8 + i*8;
+    rect(87+i*13, 786-h, 14, h+8, "#06141a");
+    rect(90+i*13, 789-h, 10, h, healthColors[i]);
+    rect(90+i*13, 789-h, 10, 2, "#ffffff61");
   }
 
-  // 本片段数字始终为 05 / 99，储备数来自原版底栏，状态表未单独采集。
-  const text = String(frame.magazineAmmo).padStart(2, "0") + "/99";
+  // 早期甲板样片未单独采集储备数，其 14 帧原画均为 99。实战每帧传入当前值。
+  const text = String(frame.magazineAmmo).padStart(2, "0") + "/" + String(frame.reserve ?? 99).padStart(2, "0");
   [...text].forEach((digit, n) => {
     const x = 265 + [0, 35, 74, 113, 148][n];
     font[digit].forEach((bits, y) => {
@@ -97,7 +104,7 @@ export function drawPanel(ctx, cast, frame) {
   if (frame.hudFlash) {
     ctx.lineWidth = 3;
     ctx.strokeStyle = "#44dc78";
-    ctx.strokeRect(251.5, 767.5, 95, 30);
+    ctx.strokeRect(251.5 + (frame.weapon ?? 0) * 106, 767.5, 95, 30);
     polygon("#fb9137", 8,793, 29,793, 18,805);
   }
 }

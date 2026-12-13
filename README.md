@@ -4,7 +4,7 @@
 
 **🎮 在线试玩**：[游戏1 红魔特种兵](https://geeknull.github.io/red-devil-re/?game=1) · [游戏2 深海战舰](https://geeknull.github.io/red-devil-re/?game=2)
 
-**[一代高清试玩 · 全 8 关](https://geeknull.github.io/red-devil-re/?game=1&hd=1)**　进入关卡后可在按键说明下方切换经典与高清画面，沿用同一局游戏和存档。[画面范围与验证](docs/04-验证方法-位级一致.md#一代高清实战)
+**[一代高清 · 全 8 关](https://geeknull.github.io/red-devil-re/?game=1&hd=1) · [二代高清 · 全 7 关](https://geeknull.github.io/red-devil-re/?game=2&hd=1)**　可在按键说明下方切换经典与高清画面，沿用同一局游戏和存档。[画面范围与验证](docs/04-验证方法-位级一致.md#一代高清实战)
 
 **[二代高清动作样片 · 甲板腾跃](https://geeknull.github.io/red-devil-re/deck/)**　同步查看原始 JAR 和高清像素稿，支持逐帧和慢放。样片只展示任务一的 14 帧。[取帧与验证方法](docs/04-验证方法-位级一致.md#甲板动作样片)
 
@@ -14,6 +14,8 @@
   <img src="docs/screenshots/game1-gameplay.png" alt="游戏1 关卡" width="258">
   &nbsp;
   <img src="docs/screenshots/game1-hd.png" alt="游戏1 高清实战" width="258">
+  &nbsp;
+  <img src="docs/screenshots/game2-hd.png" alt="游戏2 高清实战" width="258">
 </p>
 
 |  | 游戏1 红魔特种兵 | 游戏2 深海战舰 |
@@ -42,16 +44,17 @@ pnpm --filter @red-devil/web dev   # 打开 http://localhost:2005
 
 `?game=1` 红魔特种兵 · `?game=2` 深海战舰，按键说明在页面右侧。
 
-默认使用**经典版**。一代按 176×208、二代按 176×204 绘制，再将每个像素原色放大为 3×3。用 `?game=1&hd=1` 可直达一代高清模式，关卡使用 704×832 画布，菜单、简报和结算保留原画。游戏保持原视野和节奏，测试回放的快进只在验证时使用。
+默认使用**经典版**。一代按 176×208、二代按 176×204 绘制，再将每个像素原色放大为 3×3。用 `?game=1&hd=1` 或 `?game=2&hd=1` 可直达高清模式，关卡分别使用 704×832 和 704×816 画布，菜单、简报和结算保留原画。游戏保持原视野和节奏，测试回放的快进只在验证时使用。
 
 ## 还原度怎么验
 
 - `pnpm verify` 核对原始 JAR、19 个资源文件、逻辑回归和原版字节码发出的绘制指令。
 - `pnpm test:controls` 用浏览器键盘操作正式网页，检查移动时序、长按、松键、暂停恢复、刷新读档和经典版 3 倍画面。
 - `pnpm test:game1-hd` 检查一代人物、道具、地形、画质切换与故障回退，在高清开启时复跑八关连续按键并核对经典画面。
+- `pnpm test:game2-hd` 检查二代人物、地形、道具、船体、底栏与画质切换，在高清开启时复跑七关连续按键并核对经典画面。
 - `pnpm test:deck` 检查甲板样片的原版像素、高清主角位移和播放操作。
 - `pnpm test:campaign` 从空存档开始，用同一份按键分别驱动每代原始 JAR 和 Chromium，检查连续通关、存档、片尾和返回菜单。
-- `pnpm test:pixels` 用 FreeJ2ME-Plus 运行原始 JAR，逐帧核对 Chromium 的游戏状态、存档和整屏像素。Pages 发布前运行前四项和 `pnpm test:pixels --web-only`，比对已记录的原版摘要。
+- `pnpm test:pixels` 用 FreeJ2ME-Plus 运行原始 JAR，逐帧核对 Chromium 的游戏状态、存档和整屏像素。Pages 发布前运行验证脚本、网页按键测试、两代高清测试、甲板样片测试和 `pnpm test:pixels --web-only`，比对已记录的原版摘要。
 
 **两代均已从新游戏纯按键连续通关，共 15/15 关。** [一代 8 关](packages/jvm-oracle/regress/game1-campaign.txt)和[二代 7 关](packages/jvm-oracle/regress/game2-campaign.txt)各用一次连续回放，合计核对 13,648 帧状态和 11,882 帧整屏 RGB。结果限定在记录的路线、随机种子及采样帧内。系统字形、设备音色和真机时延单列，详见[验证方法](docs/04-验证方法-位级一致.md)。
 

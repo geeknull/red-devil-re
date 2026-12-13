@@ -40,6 +40,7 @@ jobs:
           pnpm --filter @red-devil/web exec playwright-core install chromium --only-shell
           pnpm test:controls
           pnpm test:game1-hd
+          pnpm test:game2-hd
           pnpm test:deck
           pnpm test:pixels --web-only
 

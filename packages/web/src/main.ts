@@ -10,6 +10,7 @@ import { Image, registerResource, registerImage, ResourceArchive, configureScree
 import { GameMIDlet as GameMIDlet1 } from "@red-devil/game1";
 import { GameMIDlet as GameMIDlet2, TileSheet as TileSheet2 } from "@red-devil/game2";
 import { GAME1_KEYMAP, GAME2_KEYMAP } from "./keymaps.ts";
+import type { OnFailure } from "./hd/view.ts";
 
 interface GameDef {
   title: string;
@@ -22,7 +23,7 @@ interface GameDef {
   keymap: Record<string, number>;
   /** 屏外按键说明（每条：按键 + 作用）。 */
   controls: { keys: string; label: string }[];
-  make: () => { startApp(): void };
+  prepare: (screen: HTMLCanvasElement) => Promise<() => { startApp(): void }>;
   /** 偏差配套：预加载阶段离线解码的额外帧（如 game2 actor 换色帧）。须在资源注册后调用。 */
   preloadFrames?: () => { index: number; frame: number; bytes: Int8Array }[];
 }
@@ -45,7 +46,14 @@ const GAMES: Record<string, GameDef> = {
       { keys: "P", label: "暂停" },
       { keys: "Esc", label: "退出关卡 / 暂停时恢复" },
     ],
-    make: () => new GameMIDlet1(),
+    async prepare(screen) {
+      const bind = await prepareDisplay(screen, "一代全 8 关", () => import("./game1-hd/index.ts"));
+      return () => {
+        const game = new GameMIDlet1();
+        bind(game.screen);
+        return game;
+      };
+    },
   },
   "2": {
     title: "红魔特种兵2-深海战舰",
@@ -66,7 +74,14 @@ const GAMES: Record<string, GameDef> = {
       { keys: "P", label: "暂停 / 菜单" },
       { keys: "Esc", label: "返回 / 跳过过场" },
     ],
-    make: () => new GameMIDlet2(),
+    async prepare(screen) {
+      const bind = await prepareDisplay(screen, "二代全 7 关", () => import("./game2-hd/index.ts"));
+      return () => {
+        const game = new GameMIDlet2();
+        bind(game.canvas);
+        return game;
+      };
+    },
     // actor 换色帧（PLTE 补丁帧）：兼容层无运行时同步 PNG 解码，故在预加载阶段离线解码。
     preloadFrames: () => TileSheet2.a_PaletteFrames(),
   },
@@ -145,41 +160,44 @@ async function boot(): Promise<void> {
   }
 
   // 直达高清时在主循环启动前解码。经典入口不预取高清资源。
-  const bindView = def === GAMES["1"] ? await prepareDisplay(screen) : undefined;
+  const make = await def.prepare(screen);
   renderControls(def);
 
   configureScreen({ width: def.width, height: def.height, scale: SCALE, screen, keymap: def.keymap });
-  const midlet = def.make();
-  if (midlet instanceof GameMIDlet1) bindView?.(midlet.screen);
+  const midlet = make();
   midlet.startApp();
 }
 
-async function prepareDisplay(classic: HTMLCanvasElement) {
+async function prepareDisplay<View>(classic: HTMLCanvasElement, label: string, loadView: () => Promise<{
+  createView(canvas: HTMLCanvasElement, onFailure: OnFailure): Promise<View>;
+}>) {
   const button = document.querySelector<HTMLButtonElement>("#hd-toggle")!;
   const status = document.querySelector<HTMLElement>("#hd-status")!;
   const hd = document.querySelector<HTMLCanvasElement>("#hd-screen")!;
   const options = document.querySelector<HTMLElement>("#hd-options")!;
-  let view: GameMIDlet1["screen"]["worldView"];
+  const height = classic.height / SCALE;
+  hd.height = height * 4;
+  let view: View | undefined;
   let fallback: () => void;
   const requested = new URLSearchParams(location.search).get("hd") === "1";
   async function load() {
     button.disabled = true;
     button.textContent = "正在载入高清画面…";
     try {
-      const { createView } = await import("./game1-hd/index.ts");
+      const { createView } = await loadView();
       view = await createView(hd, error => {
         console.warn("高清绘制中断，恢复经典画面", error);
         view = undefined;
         fallback();
       });
     } catch (error) {
-      console.warn("一代高清资源未就绪", error);
+      console.warn("高清资源未就绪", error);
     } finally {
       button.disabled = false;
     }
   }
   if (requested) await load();
-  return (game: GameMIDlet1["screen"]) => {
+  return (game: { worldView?: View }) => {
     function activate(enabled: boolean, failed = false) {
       game.worldView = enabled ? view : undefined;
       const active = Boolean(game.worldView);
@@ -187,18 +205,25 @@ async function prepareDisplay(classic: HTMLCanvasElement) {
         // 切换当下先沿用已完成的这一帧。额外 repaint 会多执行一次游戏逻辑。
         const ctx = hd.getContext("2d")!;
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(classic, 0, 0, 176, 208);
+        ctx.drawImage(classic, 0, 0, 176, height);
       }
       hd.hidden = !active;
       classic.hidden = active;
       button.setAttribute("aria-pressed", String(active));
       button.textContent = active ? "切回经典画面" : "开启高清画面";
       status.textContent = active ? "关卡高清 · 菜单保留原画" :
-        failed ? "高清暂不可用，已保留经典画面。可重试。" : "一代全 8 关 · 可随时切换";
+        failed ? "高清暂不可用，已保留经典画面。可重试。" : label + " · 可随时切换";
       const url = new URL(location.href);
       if (active) url.searchParams.set("hd", "1");
       else url.searchParams.delete("hd");
       if (url.href !== location.href) history.replaceState(history.state, "", url);
+      // 跳转到另一代也沿用当前选择，直接打开不带 hd 的链接仍是经典版。
+      document.querySelectorAll<HTMLAnchorElement>(".hint a").forEach(link => {
+        const target = new URL(link.href);
+        if (active) target.searchParams.set("hd", "1");
+        else target.searchParams.delete("hd");
+        link.href = target.href;
+      });
     }
     // 键盘聚焦按钮时，确认键只切画质，避免同时触发游戏内的确认。
     const confirm = (e: KeyboardEvent) => {

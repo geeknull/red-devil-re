@@ -290,6 +290,7 @@ export class LevelScene {
   // public final void a(Graphics);  → a_G
   render(graphics: Graphics): void {
     LevelScene.camera.render(graphics);
+    const layer = this.canvas.worldView?.terrain(this.canvas, LevelScene.camera, graphics.ctx.canvas);
     graphics.setClip(0, 0, 176, 204);
     let i: number = 0;
     let j: number = 0;
@@ -316,9 +317,12 @@ export class LevelScene {
     const cameraPxY: number = this.canvas.cameraY >> 10;
     i = 0;
     while (i < LevelScene.drawCount) {
+      // 每次单独设置，拾取物即使本帧闪烁隐藏，也能画出上浮数字。
+      graphics.regionLayer = layer;
       LevelScene.drawList[i]!.paint(graphics, cameraPxX, cameraPxY);
       ++i;
     }
+    graphics.regionLayer = undefined;
     switch (this.subState) {
       case LevelSubState.TransitionOut:
       case LevelSubState.TransitionIn: {

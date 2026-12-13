@@ -289,7 +289,11 @@ export class ActorBase {
       if (screenY + topBound < 0 || screenY + bottomBound > 172) {
         return;
       }
+      const layer = graphics.regionLayer;
+      if (layer && this.canvas.worldView?.actor(this, screenX, screenY)) graphics.regionLayer = undefined;
       this.spriteDef.drawFrame(graphics, screenX, screenY, this.actionCode, this.frameIndex, this.palette, this.drawAlpha);
+      // 物件子类可能在主体之后继续画拾取数量。
+      graphics.regionLayer = layer;
     }
   }
 

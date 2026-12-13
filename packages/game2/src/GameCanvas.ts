@@ -42,11 +42,20 @@ import { EnemyActor } from "./EnemyActor.ts";
 import { PlayerActor } from "./PlayerActor.ts";
 import { ActorBase } from "./ActorBase.ts";
 import { LevelScene } from "./LevelScene.ts";
+import type { TileMap } from "./TileMap.ts";
 import { ProjectileActor } from "./ProjectileActor.ts";
 import { UiState, LevelSubState, ActorType, InputAction, px } from "./constants.ts";
 
+/** 第二屏只观察本帧绘制。未替换的精灵交给原有 drawRegion 同步绘制。 */
+export interface WorldView {
+  terrain(game: GameCanvas, map: TileMap, source: HTMLCanvasElement): CanvasRenderingContext2D | undefined;
+  actor(actor: ActorBase, x: number, y: number): boolean | undefined;
+  present(game: GameCanvas, source: HTMLCanvasElement): void;
+}
+
 // 原版：a extends FullCanvas implements Runnable（TS 无 Runnable 接口，run() 直接由 Thread 驱动）。
 export class GameCanvas extends Canvas {
+  worldView?: WorldView;
   static instance: GameCanvas;
   uiState: number = 0;
   inputAction: number = 0;
@@ -234,6 +243,7 @@ export class GameCanvas extends Canvas {
       /* 吞异常（保持原空 catch） */
     }
     this.painting = false;
+    this.worldView?.present(this, graphics.ctx.canvas);
   }
 
   // paint case 3 (UiState.Splash)：开机 logo 分帧序列（subState 1/2/29/47/65 各阶段）→ 进 LoadingProgress。
