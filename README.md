@@ -9,26 +9,23 @@
   <a href="packages/web"><img src="https://img.shields.io/badge/HTML5%20Canvas-E34F26?logo=html5&amp;logoColor=white" alt="HTML5 Canvas"></a>
 </p>
 
-| 红魔特种兵 · 8 关 | 深海战舰 · 7 关 |
+**一代 · 红魔特种兵**　8 关　[左右对比试玩](https://geeknull.github.io/red-devil-re/?game=1&compare=1)
+
+| [原版](https://geeknull.github.io/red-devil-re/?game=1) | [高清版](https://geeknull.github.io/red-devil-re/?game=1&hd=1) |
 | :---: | :---: |
-| [经典](https://geeknull.github.io/red-devil-re/?game=1) [**高清**](https://geeknull.github.io/red-devil-re/?game=1&hd=1) [对比](https://geeknull.github.io/red-devil-re/?game=1&compare=1) | [经典](https://geeknull.github.io/red-devil-re/?game=2) [**高清**](https://geeknull.github.io/red-devil-re/?game=2&hd=1) [对比](https://geeknull.github.io/red-devil-re/?game=2&compare=1) |
-| [![一代高清版，红帽跃过山谷](docs/screenshots/game1-hd.png)](https://geeknull.github.io/red-devil-re/?game=1&hd=1) | [![二代高清版，直升机飞过甲板](docs/screenshots/game2-hd.png)](https://geeknull.github.io/red-devil-re/?game=2&hd=1) |
+| [<img src="docs/screenshots/game1-gameplay.png" alt="一代原版，红帽跃过山谷" width="704">](https://geeknull.github.io/red-devil-re/?game=1) | [<img src="docs/screenshots/game1-hd.png" alt="一代高清版，红帽跃过山谷" width="704">](https://geeknull.github.io/red-devil-re/?game=1&hd=1) |
 
-用方向键选择「新游戏」，按 <kbd>Enter</kbd> 确认。网页默认静音，需同时开启「网页声音」和游戏内声音。
+**二代 · 深海战舰**　7 关　[左右对比试玩](https://geeknull.github.io/red-devil-re/?game=2&compare=1)
 
-**对比模式**下，左侧经典、右侧高清，两边同步操作。按 <kbd>F</kbd> 定格后可保存对比图，再按一次继续。切换画质不影响进度。
-
-<details>
-<summary>展开查看同一帧的经典与高清画面</summary>
-
-| 经典版 | 高清版 |
+| [原版](https://geeknull.github.io/red-devil-re/?game=2) | [高清版](https://geeknull.github.io/red-devil-re/?game=2&hd=1) |
 | :---: | :---: |
-| <img src="docs/screenshots/game1-gameplay.png" alt="一代山谷，经典版" width="704"> | <img src="docs/screenshots/game1-hd.png" alt="一代山谷，高清版" width="704"> |
-| <img src="docs/screenshots/game2-gameplay.png" alt="二代甲板，经典版" width="704"> | <img src="docs/screenshots/game2-hd.png" alt="二代甲板，高清版" width="704"> |
+| [<img src="docs/screenshots/game2-gameplay.png" alt="二代原版，直升机飞过甲板" width="704">](https://geeknull.github.io/red-devil-re/?game=2) | [<img src="docs/screenshots/game2-hd.png" alt="二代高清版，直升机飞过甲板" width="704">](https://geeknull.github.io/red-devil-re/?game=2&hd=1) |
 
-[逐帧查看二代甲板动作](https://geeknull.github.io/red-devil-re/deck/) · [动作覆盖与对照图导出](docs/04-验证方法-位级一致.md#主角动作逐组对照)
+点击截图即可试玩对应版本。用方向键选择「新游戏」，按 <kbd>Enter</kbd> 确认。网页默认静音，需同时开启「网页声音」和游戏内声音。
 
-</details>
+**对比模式**下，左侧显示原版像素画面，右侧同步显示高清重绘。按 <kbd>F</kbd> 定格后可保存对比图，再按一次继续。切换画质不影响进度。
+
+[二代甲板逐帧回放](https://geeknull.github.io/red-devil-re/deck/) · [动作覆盖与对照图导出](docs/04-验证方法-位级一致.md#主角动作逐组对照)
 
 ## 本地运行
 
