@@ -12,9 +12,15 @@ function expand(source: ImageData, target: ImageData) {
 
 // 对应 actorPng.bin[6]。按裁片原点识别角色，避免同样大小的道具误用头像。
 const storyCells = new Map([
+  ["0,0,176,32", 0], ["88,32,8,10", 12], ["96,32,11,9", 13],
   ["0,40,21,31", 14], ["107,32,24,32", 15], ["131,32,22,32", 16], ["153,32,23,32", 17],
-  ["22,49,11,11", 28], ["0,71,136,43", 29], ["50,53,14,11", 39], ["65,53,12,11", 40],
+  ["22,40,3,2", 18], ["26,40,3,2", 19], ["30,40,3,2", 20], ["22,45,3,3", 21], ["26,44,3,4", 22],
+  ["30,43,3,5", 23], ["34,41,3,7", 24], ["38,40,3,10", 25], ["42,40,3,14", 26], ["46,40,3,20", 27],
+  ["22,49,11,11", 28], ["0,71,136,43", 29], ["0,0,12,32", 30], ["159,0,17,32", 31],
+  ["12,0,147,2", 32], ["12,30,147,2", 33], ["50,40,14,13", 34], ["64,40,14,11", 35],
+  ["79,40,9,8", 36], ["79,48,9,7", 37], ["88,42,7,8", 38], ["50,53,14,11", 39], ["65,53,12,11", 40],
 ]);
+for (let i = 0; i <= 10; i++) storyCells.set(`${i * 8},32,8,8`, i + 1);
 
 export function matchArt(game: 1 | 2, image: Image, key: string) {
   if (game === 1) {
@@ -28,16 +34,20 @@ export function matchArt(game: 1 | 2, image: Image, key: string) {
 }
 
 type Hat = (c: CanvasRenderingContext2D) => void;
+type SecondArt = (c: CanvasRenderingContext2D, cell: "cover" | number) => void;
 
 function illustrate(c: CanvasRenderingContext2D, game: 1 | 2, image: Image, key: string,
-  x: number, y: number, w: number, h: number, firstHat?: Hat) {
+  x: number, y: number, w: number, h: number, firstHat?: Hat, secondArt?: SecondArt) {
   const art = matchArt(game, image, key);
   const splash = matchSplash(game, image, key);
   c.save();
   c.scale(4, 4);
   if (splash) {
     splash(c);
-  } else if (typeof art === "number") {
+  } else if (secondArt && (art === "cover" || typeof art === "number")) {
+    c.clearRect(0, 0, w, h);
+    secondArt(c, art);
+  } else if (typeof art === "number" && (art >= 14 && art <= 17 || art === 28 || art === 29 || art === 39 || art === 40)) {
     c.clearRect(0, 0, w, h);
     if (art <= 17) portrait(c, art);
     else briefing(c, art);
@@ -57,7 +67,7 @@ function illustrate(c: CanvasRenderingContext2D, game: 1 | 2, image: Image, key:
 }
 
 /** 原画裁片按原作绘制指令细化，转场和底栏也可按区域读取已经合成的画面。 */
-export function originalView(ctx: CanvasRenderingContext2D, onFailure: OnFailure, game: 1 | 2, firstHat?: Hat) {
+export function originalView(ctx: CanvasRenderingContext2D, onFailure: OnFailure, game: 1 | 2, firstHat?: Hat, secondArt?: SecondArt) {
   const buffers = new Map<number, ImageData>();
   function frame(source: HTMLCanvasElement, x = 0, y = 0, w = source.width, h = source.height) {
     const key = h * 1024 + w;
@@ -94,7 +104,7 @@ export function originalView(ctx: CanvasRenderingContext2D, onFailure: OnFailure
         if (tile.width < w * 4) tile.width = w * 4;
         if (tile.height < h * 4) tile.height = h * 4;
       }
-      illustrate(tile.getContext("2d")!, game, image, key, x, y, w, h, firstHat);
+      illustrate(tile.getContext("2d")!, game, image, key, x, y, w, h, firstHat, secondArt);
       tiles?.set(key, tile);
     }
     ctx.drawImage(tile, 0, 0, w * 4, h * 4, 0, 0, w, h);

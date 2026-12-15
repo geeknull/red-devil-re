@@ -1,5 +1,6 @@
 import { getCachedImage, type Image } from "@red-devil/j2me-shim";
 import type { TileMap } from "../../../game2/src/TileMap.ts";
+import { load } from "../hd/view.ts";
 import { metalBlock } from "./steel.ts";
 import { ocean } from "./water.ts";
 
@@ -18,25 +19,20 @@ export function shipLayout(map: TileMap) {
     });
     return cells.some(c => c !== -1) ? cells : null;
   });
-  // b.bin 的第 15 块上沿一行仍属天空。第七关从另一段海天起步。
-  let horizon = 0;
-  if (outdoor) {
-    while (horizon < height && map.sampleBackgroundTile(0, horizon) < 15) horizon += 8;
-    horizon++;
-  }
-  return { atlas, width, height, outdoor, blocks, horizon };
+  // b.bin 的第 15 块上沿一行仍属天空。背景自有平铺周期，
+  // 第七关前景高 192，背景只高 176，末尾 16 行已经绕回天空。
+  const background = Array.from({ length: map["backgroundPaletteRows"] }, (_, y) =>
+    Array.from({ length: map["backgroundPaletteCols"] }, (_, x) => map.sampleBackgroundTile(x * 8, y * 8)));
+  const horizon = outdoor ? background.findIndex(row => row[0] === 15) * 8 + 1 : 0;
+  return { atlas, width, height, outdoor, blocks, horizon, background };
 }
 
-const materials = new WeakMap<Image, Map<string, HTMLCanvasElement>>();
-function prepare(map: TileMap) {
-  const { atlas, width, height, outdoor, blocks, horizon } = shipLayout(map);
-  let cache = materials.get(atlas);
-  if (!cache) {
-    cache = new Map();
-    materials.set(atlas, cache);
-  }
-  const tiles = cache;
-  const background = outdoor ? ocean(horizon, height) : null;
+type Textures = { cabin: HTMLImageElement; sea: HTMLImageElement };
+
+function prepare(map: TileMap, textures?: Textures) {
+  const { atlas, width, height, outdoor, blocks, horizon, background } = shipLayout(map);
+  const tiles = new Map<string, HTMLCanvasElement>();
+  const water = outdoor ? ocean(horizon, background, textures?.sea) : null;
   const sheet = atlas.source();
   // 每种组合只在第一次可见时绘制。纹路随世界移动，出入屏或镜头回卷不重抽。
   const visible = blocks.map(cells => {
@@ -45,7 +41,7 @@ function prepare(map: TileMap) {
     return () => {
       let tile = tiles.get(key);
       if (!tile) {
-        tile = metalBlock(sheet, cells, outdoor);
+        tile = metalBlock(sheet, cells, outdoor, textures?.cabin);
         tiles.set(key, tile);
       }
       return tile;
@@ -53,7 +49,7 @@ function prepare(map: TileMap) {
   });
   return (ctx: CanvasRenderingContext2D) => {
     const { cameraX: x, cameraY: y } = map;
-    background?.(ctx, x, y);
+    water?.(ctx, x, y);
     for (let dy = -(y % 32); dy < 172; dy += 32) {
       const row = ((y + dy) % height) / 32 * (width / 32);
       for (let dx = -(x % 32); dx < 176; dx += 32) {
@@ -64,12 +60,22 @@ function prepare(map: TileMap) {
   };
 }
 
-const scenes = new WeakMap<TileMap, ReturnType<typeof prepare>>();
-export function drawTerrain(ctx: CanvasRenderingContext2D, map: TileMap) {
-  let paint = scenes.get(map);
-  if (!paint) {
-    paint = prepare(map);
-    scenes.set(map, paint);
-  }
-  paint(ctx);
+function terrainRenderer(textures?: Textures) {
+  const scenes = new WeakMap<TileMap, ReturnType<typeof prepare>>();
+  return function drawTerrain(ctx: CanvasRenderingContext2D, map: TileMap) {
+    let paint = scenes.get(map);
+    if (!paint) {
+      paint = prepare(map, textures);
+      scenes.set(map, paint);
+    }
+    paint(ctx);
+  };
+}
+
+// 保留无需外部画稿的同步绘制入口。可玩版用实际船舱与海面笔触，两者独立缓存。
+export const drawTerrain = terrainRenderer();
+
+export async function loadTerrain() {
+  const [cabin, sea] = await Promise.all([load("game2-hd/cabin.webp"), load("game2-hd/sea.webp")]);
+  return terrainRenderer({ cabin, sea });
 }

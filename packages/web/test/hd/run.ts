@@ -50,7 +50,7 @@ async function boot(page: Page, game: Game, mode: Mode, retry: boolean) {
   if (retry && game === 1) {
     await page.route("**/game1-hd/a-story-jeep.webp", route => route.fulfill({ status: 404 }), { times: 1 });
   } else if (retry) {
-    // 二代的高清素材已由代码按图号绘制，直接模拟第二块画布初始化失败。
+    // 二代模拟第二块画布初始化失败，检验在同一进度恢复高清。
     await page.addInitScript(() => {
       const get = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
@@ -222,7 +222,7 @@ async function keyboard(page: Page, game: Game, mode: Mode, retry: boolean) {
   if (mode === "compare") {
     await checkLayout(page);
     await saveSheets(game, await page.evaluate(game => window.contact(game), game), 1);
-    if (game === 1) await saveSheets(1, await page.evaluate(() => window.contact(1, true)), 13);
+    await saveSheets(game, await page.evaluate(game => window.contact(game, true), game), game === 1 ? 13 : 14);
     const frozen = await image();
     const gameTime = () => page.evaluate(() => window.gameTime());
     const start = await gameTime();
@@ -311,8 +311,13 @@ async function campaign(page: Page, game: Game, samples: number[]) {
     assert.deepEqual(illustrations, { 0: 921, 4: 71, 5: 71, 8: 221, 13: 426, 18: 70 });
     console.log("一代八关实战 23 类共 31,133 次绘制，菜单和过场另有 1,780 次，均无回退");
   } else {
-    assert.deepEqual(Object.keys(actors).map(Number), [1, 2, 3, 4, 5, 6]);
-    console.log(`二代任务简报底图另有 ${hero.briefings} 次主角高清绘制，另有 6 类人物无回退`);
+    assert.deepEqual(actors, {
+      0: 5759, 1: 3071, 2: 243, 3: 891, 4: 664, 5: 646, 6: 356, 7: 1392, 8: 375, 9: 556,
+      10: 4973, 11: 284, 12: 891, 13: 2109, 14: 5221, 15: 1575, 16: 112, 17: 1111, 18: 686, 19: 740,
+      20: 58, 21: 159, 22: 254,
+    });
+    assert.deepEqual(illustrations, { 0: 305 });
+    console.log("二代七关 23 类共 32,126 次绘制（含简报底图），结算插画另有 305 次，均无回退");
   }
   console.log(`游戏${game} 连续通关实际出现主角 ${hero.groups} 组，${hero.calls} 次绘制均使用高清素材`);
   assert.equal(trace.levels, game === 1 ? 8 : 7);
@@ -351,7 +356,7 @@ export async function runHD(game: Game, samples: number[]) {
     await visit("compare", false, async page => {
       await checkSwitch(page, game);
       await saveSheets(game, await page.evaluate(game => window.troops(game), game), 6);
-      if (game === 1) await saveSheets(1, await page.evaluate(() => window.troops(1, true)), 18);
+      await saveSheets(game, await page.evaluate(game => window.troops(game, true), game), game === 1 ? 18 : 19);
     });
   } finally {
     await browser.close();

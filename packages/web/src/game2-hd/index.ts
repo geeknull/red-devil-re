@@ -2,16 +2,25 @@ import type { WorldView } from "../../../game2/src/GameCanvas.ts";
 import { LevelSubState } from "../../../game2/src/constants.ts";
 import { drawHud } from "./hud.ts";
 import { context, protect, type OnFailure } from "../hd/view.ts";
-import { drawActor } from "./actors.ts";
-import { drawProp } from "./props.ts";
+import { loadPlayer } from "./painted-player.ts";
+import { loadTroops } from "./painted-troops.ts";
+import { loadProps } from "./painted-props.ts";
 import { originalView } from "../hd/original.ts";
-import { drawVehicle } from "./vehicle.ts";
-import { drawTerrain } from "./terrain.ts";
+import type { drawActor } from "./actors.ts";
+import { loadStory } from "./story.ts";
+import { loadTerrain } from "./terrain.ts";
+
+export async function loadArt(ctx: CanvasRenderingContext2D) {
+  const [player, troops, props] = await Promise.all([loadPlayer(), loadTroops(), loadProps()]);
+  return (actor: Parameters<typeof drawActor>[1], x: number, y: number) =>
+    player(ctx, actor, x, y) || troops(ctx, actor, x, y) || props(ctx, actor, x, y);
+}
 
 /** 二代的可玩区只有 172 行，底部 32 行在战斗面板和任务对话之间切换。 */
 export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure): Promise<WorldView> {
   const ctx = context(canvas);
-  const original = originalView(ctx, onFailure, 2);
+  const [drawTerrain, story, paint] = await Promise.all([loadTerrain(), loadStory(), loadArt(ctx)]);
+  const original = originalView(ctx, onFailure, 2, undefined, story.art);
   let scene: number | "briefing" | undefined;
   const transition = () => scene === LevelSubState.TransitionOut || scene === LevelSubState.TransitionIn;
   function finishTerrain() {
@@ -35,7 +44,7 @@ export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure
       },
     },
     illustration(spriteDef, x, y, actionCode, frameIndex) {
-      return drawActor(ctx, { typeId: 0, spriteDef, actionCode, frameIndex, palette: 0 }, x, y);
+      return paint({ typeId: 0, spriteDef, actionCode, frameIndex, palette: 0 }, x, y);
     },
     backdrop(source) {
       if (scene === undefined) original.frame(source, 0, 0, 176, 172);
@@ -59,19 +68,15 @@ export async function createView(canvas: HTMLCanvasElement, onFailure: OnFailure
       drawTerrain(ctx, map);
       return original.layer;
     },
-    actor(actor, x, y) {
-      return drawActor(ctx, actor, x, y) || drawProp(ctx, actor, x, y) || drawVehicle(ctx, actor, x, y, original.layer.draw);
-    },
+    actor: paint,
     present(game, source) {
       if (scene === undefined) return;
       if (scene !== "briefing") finishTerrain();
       const state = scene;
       scene = undefined;
-      if (state === LevelSubState.BossScript) {
-        original.frame(source, 0, 170, 176, 34);
-        return;
-      }
-      drawHud(ctx, game, source);
+      // 剧情切入沿用上帧底部的对话或面板。
+      if (state === LevelSubState.BossScript) return;
+      drawHud(ctx, game, source, story.plate);
     },
   };
   const isolate = protect(onFailure);

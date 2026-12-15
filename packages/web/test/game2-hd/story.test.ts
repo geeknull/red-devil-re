@@ -20,7 +20,7 @@ for (const game of [1, 2] as const) {
   if (game === 2) check(5, "cover");
 }
 
-// 从原始切片表读出坐标，检查对话头像、简报航线、进度灯与翻页箭头不会串图。
+// 从原始切片表读出坐标，检查头像、简报、对话框边、数字和物件标记不会串图。
 const archive = (name: string) => new ResourceArchive(readFileSync(new URL(`../../public/res2/${name}.bin`, import.meta.url)));
 const table = Buffer.from(archive("t").entry(6));
 const sheet = getCachedImage<Image>("/res/actorPng.bin", 6);
@@ -37,7 +37,7 @@ for (let i = 0; i < table.readUInt16LE(2); i++) {
   assert.equal(matchArt(2, other, key), undefined);
   names.push(i);
 }
-assert.deepEqual(names, [14, 15, 16, 17, 28, 29, 39, 40]);
+assert.deepEqual(names, Array.from({ length: 41 }, (_, i) => i));
 
 // 没有单绘稿的原图裁片也要保留线条端点、透明边缘和镜像关系。
 function ink(pixels: number[], width: number) {

@@ -21,6 +21,8 @@ for (let level = 0; level < levels.entryCount; level++) {
   const width = map.getMapWidth(), height = map.getMapHeight();
   assert.ok(width >= 176 && height >= 172);
   const layout = shipLayout(map);
+  assert.equal(layout.background.length, [80, 0, 80, 0, 0, 80, 22][level], "海天纵向平铺周期");
+  assert.ok(layout.background.every(row => row.length === 8), "海天横向平铺周期");
   assert.equal(layout.horizon, sea ? level === 6 ? 97 : 545 : 0, "海平线应与原作一致");
   assert.equal(layout.blocks.filter(Boolean).length, [265, 476, 401, 600, 504, 360, 0][level]);
   const sample = checkMap(width, height, 172, (graphics, x, y) => {
@@ -36,6 +38,10 @@ for (let level = 0; level < levels.entryCount; level++) {
   for (let x = 0; x < width; x += 8) {
     let above = 0;
     for (let y = 0; y < height; y += 8) {
+      if (sea) {
+        const row = layout.background[(y >> 3) % layout.background.length];
+        assert.equal(row[(x >> 3) % row.length], map.sampleBackgroundTile(x, y), `第${level + 1}关海天图号在 (${x},${y}) 不符`);
+      }
       const id = map.sampleForegroundTile(x, y);
       const block = layout.blocks[(y >> 5) * (width / 32) + (x >> 5)];
       const cell = block?.[(y % 32 >> 3) * 4 + (x % 32 >> 3)] ?? -1;

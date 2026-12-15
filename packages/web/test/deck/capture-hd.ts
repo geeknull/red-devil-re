@@ -45,7 +45,9 @@ try {
     const file = files.get(path);
     if (file?.type === "chunk") return route.fulfill({ contentType: "text/javascript", body: file.code });
     if (file) return route.fulfill({ contentType: path.endsWith(".css") ? "text/css" : "text/html", body: Buffer.from(file.source) });
-    if (/^\/res2\/[A-Za-z]+\.bin$/.test(path)) return route.fulfill({ path: root + "/public" + path });
+    if (/^\/(res2\/[A-Za-z]+\.bin|game2-hd\/[\w-]+\.webp|game1-hd\/a-supply\.webp)$/.test(path)) {
+      return route.fulfill({ path: root + "/public" + path });
+    }
     return route.fulfill({ status: 404 });
   });
   const time = Date.UTC(2025, 0, 1);

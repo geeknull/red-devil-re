@@ -232,13 +232,17 @@ function observeHero(game: GameScreen | GameCanvas, onPose?: (frame: number, pos
       return layer;
     };
   } else {
-    const view = game.worldView!, draw = view.actor;
+    const view = game.worldView!, draw = view.actor, illustrate = view.illustration;
+    view.illustration = (...args) => {
+      const replaced = illustrate(...args);
+      illustrations[0] = (illustrations[0] ?? 0) + 1;
+      if (!replaced) miss("二代结算主角", game.globalFrame - 1);
+      return replaced;
+    };
     view.actor = (actor, x, y) => {
       const replaced = draw(actor, x, y);
-      if ([1, 2, 3, 4, 5, 6].includes(actor.typeId)) {
-        actors[actor.typeId] = (actors[actor.typeId] ?? 0) + 1;
-        if (!replaced) miss(`实战类型 ${actor.typeId}`, game.globalFrame - 1);
-      }
+      actors[actor.typeId] = (actors[actor.typeId] ?? 0) + 1;
+      if (!replaced) miss(`实战类型 ${actor.typeId}`, game.globalFrame - 1);
       if (actor === game.player) {
         if (game.uiState === UiState.MissionBrief) briefings++;
         else calls++;

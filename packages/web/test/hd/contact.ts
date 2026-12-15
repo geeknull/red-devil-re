@@ -1,3 +1,6 @@
+import { loadPlayer as loadSecondPlayer } from "../../src/game2-hd/painted-player.ts";
+import { loadTroops as loadSecondTroops } from "../../src/game2-hd/painted-troops.ts";
+import { checkSequences as checkSecondSequences } from "../game2-hd/sequences.ts";
 // 浏览器测试专用。按原包动作表枚举可达的拼帧，原版和高清各画一次，不推进游戏。
 import { Graphics, Image } from "@red-devil/j2me-shim";
 import { GameScreen } from "../../../game1/src/GameScreen.ts";
@@ -19,8 +22,8 @@ import { drawActor as drawSecond } from "../../src/game2-hd/actors.ts";
 type Sample = { group: number; action: number; frame: number };
 type Draw = (sample: Sample, original: Graphics, hd: CanvasRenderingContext2D) => boolean;
 
-// 两代全身、闪光和抛出物件在原坐标系合计覆盖 x[-29,41)、y[-60,15)。
-const width = 76, height = 84, x = 30, y = 64, scale = 3;
+// 两代全身、闪光和抛出物件在原坐标系合计覆盖 x[-29,41)、y[-64,15)。
+const width = 76, height = 88, x = 30, y = 68, scale = 3;
 const columns = 3, perPage = columns * 4, cellW = width * scale, labelH = 28, rowH = height * scale + labelH;
 
 function surface(w: number, h: number) {
@@ -136,6 +139,8 @@ export async function troops(game: 1 | 2, painted = false) {
       }, name);
     });
   }
+  const draw = painted ? await loadSecondTroops() : drawSecond;
+  if (painted) await checkSecondSequences();
   const actors = [[1, "步兵", 19], [2, "乘员", 5], [3, "投掷兵", 19], [4, "哨兵", 8],
     [5, "蹲姿士兵", 4], [6, "军官", 1]] as const;
   return actors.flatMap(([typeId, role, count]) => {
@@ -143,7 +148,7 @@ export async function troops(game: 1 | 2, painted = false) {
     const palette = typeId === 6 ? 0 : 1;
     return sheets(def["actionFrameGroups"], count, ({ action, frame }, original, hd) => {
       def.drawFrame(original, x, y, action, frame, palette, 0);
-      return drawSecond(hd, { typeId, spriteDef: def, actionCode: action, frameIndex: frame, palette }, x, y);
+      return draw(hd, { typeId, spriteDef: def, actionCode: action, frameIndex: frame, palette }, x, y);
     }, role);
   });
 }
@@ -169,6 +174,7 @@ export async function contact(game: 1 | 2, painted = false): Promise<string[]> {
       Image["synthSeq"] = serial;
     }
   }
+  const draw = painted ? await loadSecondPlayer() : drawSecond;
   const hero: GameCanvas["player"] = Object.create(GameCanvas.instance.player);
   // drawCell 会写入 currentImage，给样本独立的图集对象，原角色继续使用游戏的图集。
   const def: typeof hero.spriteDef = Object.create(hero.spriteDef);
@@ -178,6 +184,6 @@ export async function contact(game: 1 | 2, painted = false): Promise<string[]> {
     hero.actionCode = action;
     hero.frameIndex = frame;
     def.drawFrame(original, x, y, action, frame, hero.palette, hero.drawAlpha);
-    return drawSecond(hd, hero, x, y);
-  });
+    return draw(hd, hero, x, y);
+  }, painted ? "红帽" : "主角");
 }
