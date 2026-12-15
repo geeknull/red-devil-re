@@ -221,6 +221,7 @@ async function keyboard(page: Page, game: Game, mode: Mode, retry: boolean) {
   if (mode === "compare") {
     await checkLayout(page);
     await saveSheets(game, await page.evaluate(game => window.contact(game), game), 1);
+    if (game === 1) await saveSheets(1, await page.evaluate(() => window.contact(1, true)), 13);
     const frozen = await image();
     const gameTime = () => page.evaluate(() => window.gameTime());
     const start = await gameTime();
@@ -333,6 +334,7 @@ export async function runHD(game: Game, samples: number[]) {
     await boot(page, game, "compare", false);
     await checkSwitch(page, game);
     await saveSheets(game, await page.evaluate(game => window.troops(game), game), 6);
+    if (game === 1) await saveSheets(1, await page.evaluate(() => window.troops(1, true)), 18);
     assert.deepEqual(errors, []);
     assert.equal(await page.locator("#err").textContent(), "");
     await page.close();

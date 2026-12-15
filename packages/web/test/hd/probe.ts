@@ -8,6 +8,7 @@ import { SEQUENCE_MASK as mask1 } from "../../../game1/src/constants.ts";
 import { SEQUENCE_MASK as mask2 } from "../../../game2/src/constants.ts";
 import "../controls/probe.ts";
 import { checkPanel } from "../game2-hd/panel.ts";
+import { checkStory } from "../game1-hd/story.ts";
 import type { Scene } from "../pixels/cases.ts";
 import type { Script } from "../pixels/fixture.ts";
 import { play } from "../pixels/play.ts";
@@ -263,6 +264,7 @@ async function playHD(scene: Scene, script: Script, samples: number[], capture: 
     }
     if (frame === 99 || (scene.game === 1 && frame === 7050)) checkDetail(hd, native, frame);
     if (scene.game === 2) checkPanel(hd, frame);
+    else checkStory(hd, frame);
     if (frame === samples[levels] - 5) first = checkDetail(hd, native, frame);
     if (frame === samples[levels]) {
       const controls = window.controls();

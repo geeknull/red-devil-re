@@ -6,6 +6,10 @@ import { SpriteDef as Second } from "../../../game2/src/SpriteDef.ts";
 import { SpriteAtlas } from "../../../game1/src/SpriteAtlas.ts";
 import { GameCanvas } from "../../../game2/src/GameCanvas.ts";
 import { drawActor as drawFirst } from "../../src/game1-hd/actors.ts";
+import { loadPlayer } from "../../src/game1-hd/painted-player.ts";
+import { loadFoes } from "../../src/game1-hd/foes.ts";
+import { checkProps } from "../game1-hd/painted-props.ts";
+import { load } from "../../src/hd/view.ts";
 import { drawActor as drawSecond } from "../../src/game2-hd/actors.ts";
 
 type Sample = { group: number; action: number; frame: number };
@@ -82,7 +86,7 @@ function sheets(table: Int16Array[], expected: number, draw: Draw, role = "主�
       const drawn = draw(sample, new Graphics(classic, width, height), hd);
       classic.restore();
       if (!drawn) throw new Error(`${role}拼帧 ${sample.group} 缺少高清姿势`);
-      if (role === "主角") checkShape(classic, hd, sample.group);
+      if (role === "主角" || role === "红帽") checkShape(classic, hd, sample.group);
       const png = hd.canvas.toDataURL();
       if (png === blank) throw new Error(`${role}拼帧 ${sample.group} 高清画面为空`);
       const duplicate = frames.get(png);
@@ -108,14 +112,17 @@ function sheets(table: Int16Array[], expected: number, draw: Draw, role = "主�
 }
 
 // 非主角的部分图集在首关没有加载。只在独立页面结束回放后取样，用完即关闭页面。
-export function troops(game: 1 | 2) {
+export async function troops(game: 1 | 2, firstLevel = false) {
   if (game === 1) {
+    const draw = firstLevel ? await loadFoes() : drawFirst;
+    if (firstLevel) await checkProps();
     const actors = [[1, "侦察兵", 15], [2, "士兵", 15], [4, "白衣老人", 2], [5, "被俘特工", 2], [18, "军官", 10]] as const;
     return actors.flatMap(([typeId, name, count]) => {
+      if (firstLevel && (typeId === 4 || typeId === 5)) return [];
       const def = First.loadFromBin(typeId)!;
       return sheets(def["sequencePoseIndices"], count, ({ action, frame }, original, hd) => {
         def.paintSequenceFrame(original, x, y, action, frame, 0, 0);
-        return drawFirst(hd, { typeId, spriteDef: def, frameIndex: action, currentFrame: frame,
+        return draw(hd, { typeId, spriteDef: def, frameIndex: action, currentFrame: frame,
           drawParam: 0, orientation: 0 }, x, y);
       }, name);
     });
@@ -133,8 +140,9 @@ export function troops(game: 1 | 2) {
 }
 
 /** 在首关已载入人物后调用。仅借用精灵定义，不调用 player.paint 或构造新演员。 */
-export async function contact(game: 1 | 2): Promise<string[]> {
+export async function contact(game: 1 | 2, firstLevel = false): Promise<string[]> {
   if (game === 1) {
+    const draw = firstLevel ? await loadPlayer(await load("game1-hd/a-hero.webp")) : drawFirst;
     const hero: GameScreen["player"] = Object.create(GameScreen.instance.player);
     const def = hero.spriteDef;
     // 一代原版拼帧会借用全局调色缓冲并分配合成图序号。同步输出后恢复现场。
@@ -144,8 +152,8 @@ export async function contact(game: 1 | 2): Promise<string[]> {
         hero.frameIndex = action;
         hero.currentFrame = frame;
         def.paintSequenceFrame(original, x, y, action, frame, hero.drawParam, hero.orientation);
-        return drawFirst(hd, hero, x, y);
-      });
+        return draw(hd, hero, x, y);
+      }, firstLevel ? "红帽" : "主角");
     } finally {
       SpriteAtlas.pixelBuffer.set(pixels);
       Image["synthSeq"] = serial;

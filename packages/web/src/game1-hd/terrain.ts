@@ -7,7 +7,7 @@ import { visibleTiles } from "./tiles.ts";
 type Ctx = CanvasRenderingContext2D;
 
 // 34 是无亮面的暗岩，也构成山洞内壁。相邻格的暗部连续过渡，避免可见的方块边界。
-function recesses(map: TileMap) {
+export function recesses(map: TileMap) {
   const shadows = document.createElement("canvas");
   shadows.width = map.getPixelWidth();
   shadows.height = map.getPixelHeight();

@@ -213,7 +213,7 @@ function radio(c: Ctx, pose: number) {
 }
 
 /** 仅描绘本次原画可见的物件，沿用原拼帧偏移及前后顺序，拾取和闪烁由游戏控制。 */
-export function drawProp(ctx: Ctx, actor: PropFrame, x: number, y: number): boolean {
+export function drawProp(ctx: Ctx, actor: PropFrame, x: number, y: number, paintRadio = radio): boolean {
   const type = actor.typeId;
   if (actor.orientation || !props.has(type)) return false;
   const def = actor.spriteDef;
@@ -229,7 +229,7 @@ export function drawProp(ctx: Ctx, actor: PropFrame, x: number, y: number): bool
     ctx.translate(dx[0] * 2, dy[0] * 2);
     if (type === ActorType.AmmoSupplyPickup) supply(ctx, actor, pose);
     else if (type === ActorType.ExplosiveBarrel) drum(ctx);
-    else if (type === ActorType.LevelExitGate) radio(ctx, pose);
+    else if (type === ActorType.LevelExitGate) paintRadio(ctx, pose);
     else medical(ctx, type === ActorType.GatedTrigger);
   }
   ctx.restore();

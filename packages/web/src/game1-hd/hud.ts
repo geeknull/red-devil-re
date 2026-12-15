@@ -1,9 +1,38 @@
 import type { GameScreen } from "../../../game1/src/GameScreen.ts";
 import { Hero } from "../hd/hero.ts";
-import { panel } from "../hd/hud.ts";
+import { panel, type Hud } from "../hd/hud.ts";
+
+// 从首关主角的同一张原画裁出半身像。青边只沿着人物外轮廓，玻璃和血条不参与着色。
+function portrait(ctx: CanvasRenderingContext2D, hero: HTMLImageElement) {
+  const rim = document.createElement("canvas");
+  rim.width = 100;
+  rim.height = 68;
+  const c = rim.getContext("2d")!;
+  c.imageSmoothingQuality = "high";
+  c.drawImage(hero, 245, 94, 600, 408, 0, 0, 100, 68);
+  c.globalCompositeOperation = "source-in";
+  c.fillStyle = "#42d6c6";
+  c.fillRect(0, 0, 100, 68);
+  for (const [dx, dy] of [[-.6, 0], [.6, 0], [0, -.6], [0, .6]]) {
+    ctx.drawImage(rim, 32 + dx, 181 + dy, 25, 17);
+  }
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(hero, 245, 94, 600, 408, 32, 181, 25, 17);
+}
+
+function classicPortrait(hud: Hud) {
+  const contour = "M34.3 199V196L38.4 193V181.6H40.4V185.7L45.7 181.7Q49.1 180.5 53.8 185.6L56 189.3 53 197.9";
+  hud.line(contour, "#087b63", 3);
+  hud.line(contour, "#42d6c6", .88);
+  hud.box(38.9, 182, .7, 12, "#00312b");
+  hud.shape("M36 198L37 195 40 194 46 196 48 199Z", "#ffce08", 1.3);
+  hud.shape("M37 198V195H39L38.7 196.5 41.4 197 42.2 198Z", "#ff2100", 0);
+  const hero = new Hero(hud);
+  hero.at(42.4, 183, () => hero.head(), .91);
+}
 
 // image.bin 第 3 张的四块面板。沿用原图中扬声器、人物、计数和右侧小窗的位置。
-const paintPlate = panel(false, hud => {
+function paintPlate(hud: Hud, image?: HTMLImageElement) {
   const c = hud.ctx;
   const black = "#030304";
   const metal = hud.wash(179, 205, "#ceb5bd", "#bda594", "#847b7b", "#847b7b", "#423939", "#843100");
@@ -14,6 +43,13 @@ const paintPlate = panel(false, hud => {
   hud.box(2, 178, 172, 28, black);
   for (const [x, w] of [[3, 11], [19, 52], [73, 62], [137, 36]]) {
     hud.box(x, 179, w, 26, metal);
+    if (image) {
+      // 金属磨痕留在面板内，面板只缓存一次，不消耗游戏的随机数。
+      for (let i = 0; i < 3 * w; i++) {
+        const u = (i * 13.71) % (w - 4), v = (i * 7.39) % 24;
+        hud.box(x + 1 + u, 180 + v, .5 + i % 7 * .4, .3, i % 3 ? "#31231d37" : "#fff1d780");
+      }
+    }
     hud.box(x, 179, w, .65, "#fff");
     hud.box(x, 179, .6, 25.5, "#ceb5bd");
     hud.box(x + w - .8, 180, .8, 25, "#423939");
@@ -45,14 +81,8 @@ const paintPlate = panel(false, hud => {
   c.beginPath();
   c.rect(23, 181, 44, 17);
   c.clip();
-  const contour = "M34.3 199V196L38.4 193V181.6H40.4V185.7L45.7 181.7Q49.1 180.5 53.8 185.6L56 189.3 53 197.9";
-  hud.line(contour, "#087b63", 3);
-  hud.line(contour, "#42d6c6", .88);
-  hud.box(38.9, 182, .7, 12, "#00312b");
-  hud.shape("M36 198L37 195 40 194 46 196 48 199Z", "#ffce08", 1.3);
-  hud.shape("M37 198V195H39L38.7 196.5 41.4 197 42.2 198Z", "#ff2100", 0);
-  const hero = new Hero(hud);
-  hero.at(42.4, 183, () => hero.head(), .91);
+  if (image) portrait(c, image);
+  else classicPortrait(hud);
   c.restore();
   hud.box(23, 199, 46, 1, "#fff");
   hud.box(24, 200, 42, 4, black);
@@ -75,12 +105,18 @@ const paintPlate = panel(false, hud => {
   hud.item(142, 185);
   hud.glyph(152, 186, 11);
   for (const x of [139, 151, 168]) hud.line(`M${x} 203.5l1.4-1.2 1.7.2`, "#843100", .76);
-});
+}
+
+const standardPlate = panel(false, paintPlate);
+
+export function paintedPanel(hero: HTMLImageElement) {
+  return panel(false, hud => paintPlate(hud, hero));
+}
 
 /** 一代逻辑在本帧绘制结束时把闪烁计数 4 重置为 -1。 */
-export function drawHud(ctx: CanvasRenderingContext2D, screen: GameScreen, _source: HTMLCanvasElement) {
+export function drawHud(ctx: CanvasRenderingContext2D, screen: GameScreen, _source: HTMLCanvasElement, plate = standardPlate) {
   ctx.save();
-  const hud = paintPlate(ctx);
+  const hud = plate(ctx);
   const p = screen.player;
   const hp = Math.max(0, Math.min(10, p.health));
   const color = hp >= 7 ? "#00ff00" : hp >= 4 ? "#c8c800" : "#ff0000";

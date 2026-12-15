@@ -27,7 +27,10 @@ export function matchArt(game: 1 | 2, image: Image, key: string) {
   if (cell !== undefined && image === getCachedImage("/res/actorPng.bin", 6)) return cell;
 }
 
-function illustrate(c: CanvasRenderingContext2D, game: 1 | 2, image: Image, key: string, x: number, y: number, w: number, h: number) {
+type Hat = (c: CanvasRenderingContext2D) => void;
+
+function illustrate(c: CanvasRenderingContext2D, game: 1 | 2, image: Image, key: string,
+  x: number, y: number, w: number, h: number, firstHat?: Hat) {
   const art = matchArt(game, image, key);
   const splash = matchSplash(game, image, key);
   c.save();
@@ -47,14 +50,14 @@ function illustrate(c: CanvasRenderingContext2D, game: 1 | 2, image: Image, key:
       ink4x(new Uint32Array(native.data.buffer), w, h, new Uint32Array(pixels.data.buffer));
       c.putImageData(pixels, 0, 0);
     }
-    if (art === "title") title(c, game === 2);
+    if (art === "title") title(c, game === 2, firstHat);
     if (art === "cover") cover(c);
   }
   c.restore();
 }
 
 /** 原画裁片按原作绘制指令细化，转场和底栏也可按区域读取已经合成的画面。 */
-export function originalView(ctx: CanvasRenderingContext2D, onFailure: OnFailure, game: 1 | 2) {
+export function originalView(ctx: CanvasRenderingContext2D, onFailure: OnFailure, game: 1 | 2, firstHat?: Hat) {
   const buffers = new Map<number, ImageData>();
   function frame(source: HTMLCanvasElement, x = 0, y = 0, w = source.width, h = source.height) {
     const key = h * 1024 + w;
@@ -91,7 +94,7 @@ export function originalView(ctx: CanvasRenderingContext2D, onFailure: OnFailure
         if (tile.width < w * 4) tile.width = w * 4;
         if (tile.height < h * 4) tile.height = h * 4;
       }
-      illustrate(tile.getContext("2d")!, game, image, key, x, y, w, h);
+      illustrate(tile.getContext("2d")!, game, image, key, x, y, w, h, firstHat);
       tiles?.set(key, tile);
     }
     ctx.drawImage(tile, 0, 0, w * 4, h * 4, 0, 0, w, h);

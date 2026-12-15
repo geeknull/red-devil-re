@@ -1,0 +1,182 @@
+import { ActorType, FLIP_VERTICAL_BIT, MIRROR_FLAG, SEQUENCE_MASK } from "../../../game1/src/constants.ts";
+import { drawUnit, type CellArt } from "../hd/uniform.ts";
+import { load } from "../hd/view.ts";
+import type { drawActor } from "./actors.ts";
+import { infantry } from "./troops.ts";
+
+type Crop = [number, number, number, number];
+
+// 下标沿用原包的小图编号。姿势、偏移和前后遮挡仍逐帧从原动作表读取。
+const common: Record<number, Crop> = {
+  0: [79, 31, 293, 312], 23: [529, 43, 284, 300], 1: [932, 110, 380, 211],
+  2: [42, 437, 367, 258], 26: [488, 431, 376, 271], 3: [960, 414, 318, 316],
+  4: [36, 820, 376, 272], 5: [512, 794, 312, 344],
+};
+const poses: Record<number, Crop> = {
+  6: [33, 55, 346, 217], 18: [440, 92, 351, 142], 8: [893, 27, 247, 273],
+  10: [46, 425, 332, 151], 12: [451, 391, 301, 185], 13: [871, 350, 275, 266],
+  14: [31, 704, 345, 212], 15: [494, 686, 223, 257], 16: [856, 676, 312, 266],
+  25: [72, 1003, 229, 258], 9: [428, 1059, 349, 159], 21: [893, 984, 247, 280],
+};
+const officer: Record<number, Crop> = {
+  10: [76, 29, 212, 289], 11: [440, 29, 215, 288], 0: [781, 37, 277, 284],
+  1: [51, 377, 265, 296], 2: [465, 378, 175, 295], 3: [828, 378, 205, 295],
+  4: [93, 732, 174, 304], 5: [457, 733, 203, 310], 6: [840, 738, 185, 307],
+  7: [33, 1165, 305, 156], 8: [413, 1100, 286, 287], 9: [842, 1100, 177, 283],
+  12: [85, 572, 190, 101],
+};
+
+// 每片里只给布料和头盔换色。排除手持物、靴子和腰带，暖色皮肤与皮革另按饱和度保留。
+function cloth(id: number, x: number, y: number) {
+  switch (id) {
+    case 0: return false;
+    case 1: return y < .82 && (x > .75 || y < .33 || y > .76);
+    case 2: case 3: case 4: case 5: case 26: return y < .67;
+    case 6: case 7: return (x > .8 || y > .47 || y > .3 && x > .51) && (y < .73 || y > .87);
+    case 8: return (x > .62 || y > .415) && (x > .59 || Math.abs(y + x * .385 - .811) > .072)
+      && !(x > .385 && x < .505 && y > .64 && y < .864) && (x < .63 || y < .824);
+    case 10: return x < .85 && (x > .54 || Math.abs(y + x * .74 - .65) > .15)
+      && !(x > .295 && x < .38 && y > .4 && y < .735);
+    case 11: return y < (x < .42 ? .42 : .55 - (x - .42) * .38);
+    case 12: return Math.abs(y + x * .5 - .645) > .13 && !(x > .464 && x < .58 && y > .375 && y < .739);
+    case 13: return y > .48;
+    case 14: return y < .85 && (x < .765 || y < .69) && (x < .24 || y > .71 || Math.abs(y + x * .77 - .868) > .1)
+      && !(x > .46 && x < .57 && y > .49 && y < .712);
+    case 15: case 16: return y < .83 && (y < .42 || y > .51) && (x < .56 || y > .21);
+    case 17: case 18: return x > .8 || y > .62;
+    case 19: return x > .5;
+    case 21: return y < .87 - .44 * x;
+    case 23: return y < .62 || x > .69;
+    case 25: return y < .84 && (x < .44 || y > .51 || y < .415) && (x > .79 || Math.abs(y - x * .28 - .04) > .092)
+      && !(x > .24 && x < .44 && y > .1 && y < .33);
+    default: return true;
+  }
+}
+
+// 从原作四档制服色补出折痕的暗部与反光，保留画稿里的连续明暗变化。
+const ramps = [
+  [],
+  [0x100e14, 0x774400, 0xbb6600, 0xee8800, 0xffbb00, 0xffedaa],
+  [0x100e14, 0x336611, 0x447733, 0x77aa44, 0x99cc66, 0xe2f6b4],
+];
+function tint(ctx: CanvasRenderingContext2D, id: number, palette: number, helmet: boolean) {
+  const ramp = ramps[palette];
+  const { width, height } = ctx.canvas;
+  const pixels = ctx.getImageData(0, 0, width, height);
+  const data = pixels.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    const x = i / 4 % width / width, y = Math.floor(i / 4 / width) / height;
+    const brim = helmet && id === 8 && y < .342 - .25 * x;
+    if (!data[i + 3] || !(brim || cloth(id, x, y))) continue;
+    const mix = Math.min(1, Math.max(0, (b - r * .52) / 36), Math.max(0, (g - 18) / 24));
+    const tone = (r + 2 * g + b) / 204;
+    const n = Math.min(4, Math.floor(tone));
+    for (let j = 0; j < 3; j++) {
+      const a = ramp[n] >> (16 - 8 * j) & 255, z = ramp[n + 1] >> (16 - 8 * j) & 255;
+      data[i + j] += mix * (a + (z - a) * (tone - n) - data[i + j]);
+    }
+  }
+  ctx.putImageData(pixels, 0, 0);
+}
+
+function parts(uniform: HTMLImageElement, action: HTMLImageElement, coat: HTMLImageElement,
+  helmet: boolean, commander: boolean): CellArt {
+  const cache = new Map<number, HTMLCanvasElement>();
+  return (id, w, h, palette) => {
+    if (!commander && (id === 20 || id === 22 || id === 27)) return infantry(id, w, h, palette);
+    const key = id + palette * 4096;
+    const previous = cache.get(key);
+    if (previous) return previous;
+    const tile = document.createElement("canvas");
+    tile.width = w * 4;
+    tile.height = h * 4;
+    const ctx = tile.getContext("2d")!;
+    ctx.scale(4, 4);
+    ctx.imageSmoothingQuality = "high";
+    if (commander) {
+      ctx.drawImage(coat, ...officer[id], 0, 0, w, h);
+    } else if (helmet && (id === 0 || id === 23)) {
+      // 上层覆盖头盔与眉眼，下层保留下颌。投掷动作中手臂会穿过这两层之间。
+      if (id === 0) {
+        ctx.beginPath();
+        ctx.rect(0, 11, w, 4);
+        ctx.clip();
+      }
+      ctx.drawImage(uniform, ...common[23], 0, 0, 13, 15);
+    } else if (helmet && (id === 8 || id === 21)) {
+      // 低头时，原包的头盔相对身体右移 8、上移 1。
+      ctx.drawImage(action, ...poses[21], id === 8 ? 0 : -8, id === 8 ? -1 : 0, 30, 32);
+    } else if (id === 11) {
+      // 抛出前两格的膝盖在同一位置，小腿从膝盖下缘接起。
+      ctx.drawImage(uniform, 936, 918, 145, 112, 0, 0, 11, h);
+      ctx.drawImage(uniform, 1093, 918, 220, 112, 10.5, 0, 17.5, h);
+    } else if (id === 19) {
+      // 蹲姿下露出的一只靴与屈膝的裤脚。
+      ctx.drawImage(uniform, 936, 965, 145, 65, 0, 0, 10, h);
+      ctx.beginPath();
+      ctx.roundRect(10, -.25, 10, h + .25, [0, 0, 1.6, 1.6]);
+      ctx.clip();
+      ctx.drawImage(action, 978, 269, 73, 31, 10, 0, 10, h);
+    } else if (common[id]) {
+      const top = id === 0 || id === 1 ? 0 : -.25;
+      ctx.drawImage(uniform, ...common[id], 0, top, w, h - top);
+    } else if (id === 6 || id === 7 || id === 17 || id === 18) {
+      // 原图第 7、17 片后坐时手臂右移一格，腰带和膝盖保持不动。
+      // 站姿的整片偏移已由动作表给出，蹲姿的右移则在小图内部。
+      const standing = id === 6 || id === 7;
+      const [sx, sy, sw, sh] = poses[standing ? 6 : 18];
+      // 站姿在原片内压低前臂，露出眉眼，腰带高度不变。
+      const top = standing ? 2.5 : 0;
+      const split = standing ? 13 : 11;
+      const upper = Math.round(sh * split / h);
+      const offset = id === 17 ? 1 : 0;
+      ctx.drawImage(action, sx, sy, sw, upper, offset, top, w - offset, split - top);
+      ctx.drawImage(action, sx, sy + upper, sw, sh - upper, id === 7 ? -1 : 0, split, w - offset, h - split);
+    } else {
+      const bottom = id === 10 || id === 12 ? .25 : 0;
+      ctx.drawImage(action, ...poses[id], 0, 0, w, h + bottom);
+    }
+    if (!commander && (id === 10 || id === 11 || id === 12)) {
+      // 原作将两条小腿单列为一片，沿膝弯加一层折痕，收住上下两块布料的明暗差。
+      const shade = id === 11 ? ctx.createLinearGradient(0, 0, 0, 2.2) : ctx.createLinearGradient(0, h, 0, h - 1.2);
+      shade.addColorStop(0, "#160e12cf");
+      shade.addColorStop(1, "#160e1200");
+      ctx.globalCompositeOperation = "source-atop";
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, w, h);
+    }
+    if (palette && !commander) tint(ctx, id, palette, helmet);
+    cache.set(key, tile);
+    return tile;
+  };
+}
+
+export async function loadFoes(): Promise<typeof drawActor> {
+  const images = await Promise.all([
+    load("game1-hd/a-foe-common.webp"), load("game1-hd/a-foe-poses.webp"), load("game1-hd/a-foe-officer.webp"),
+  ]);
+  const scout = parts(...images, false, false);
+  // 与站姿前臂同步下移，蹲姿仍按原位置绘制。
+  const flash = document.createElement("canvas");
+  flash.width = 9 * 4;
+  flash.height = 7 * 4;
+  flash.getContext("2d")!.drawImage(infantry(20, 9, 7, 0), 0, 11, 36, 17);
+  const standing: CellArt = (id, w, h, palette) => id === 20 ? flash : scout(id, w, h, palette);
+  const bomber = parts(...images, true, false);
+  const commander = parts(...images, false, true);
+  return (ctx, actor, x, y) => {
+    const { typeId, frameIndex, currentFrame, spriteDef: def } = actor;
+    if (actor.orientation !== 0) return false;
+    const art = typeId === ActorType.ReconScoutEnemy ? (frameIndex & SEQUENCE_MASK) === 3 ? standing : scout
+      : typeId === ActorType.MeleeBomberEnemy ? bomber
+      : typeId === ActorType.ScrollChaserHeavy ? commander : undefined;
+    if (!art) return false;
+    const group = def["sequencePoseIndices"][frameIndex & SEQUENCE_MASK]?.[currentFrame];
+    if (group === undefined) return false;
+    const atlas = def["atlas"];
+    return drawUnit(ctx, x, y, !!(frameIndex & MIRROR_FLAG), !!(frameIndex & FLIP_VERTICAL_BIT),
+      def["poseModuleFrames"][group], def.poseModuleOffsetX[group], def.poseModuleOffsetY[group],
+      atlas.widths, atlas.heights, art === commander ? 0 : actor.drawParam, art);
+  };
+}

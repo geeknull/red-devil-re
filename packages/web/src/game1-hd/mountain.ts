@@ -35,7 +35,7 @@ export function wallTexture(grain: HTMLImageElement) {
   return canvas;
 }
 
-class Brush {
+export class Brush {
   seed = 1;
   constructor(readonly c: Ctx, readonly grain: HTMLImageElement, readonly peaks: HTMLImageElement) {}
 

@@ -90,7 +90,7 @@ function hat(c: Ctx) {
   stroke("#ffec9d", .54, "M42 14Q42 10 44 10.1M43 17.8L44.1 18.2");
 }
 
-export function title(c: Ctx, sequel: boolean) {
+export function title(c: Ctx, sequel: boolean, firstHat = hat) {
   const { gradient, fill, stroke } = paint(c);
   c.save();
   c.lineJoin = "round";
@@ -124,7 +124,7 @@ export function title(c: Ctx, sequel: boolean) {
     c.translate(10, 32);
     words(c);
     c.restore();
-    hat(c);
+    firstHat(c);
     stroke("#ece7e6", 1.1, "M122 67.6H126M124 67.6V73.5M130.1 68.5Q126.5 65.3 126.5 70.4Q126.5 73.5 130 73V70.5H128.3M134.4 68Q131.6 66.5 131.4 68.6T134 70.8Q136.2 74 131 73");
   } else {
     for (const [x, y, r] of [[11, 30, 4], [165, 20, 1.8], [171, 40, 2.1], [147, 37, 2.8], [3, 38, 1.9]]) {
