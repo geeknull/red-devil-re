@@ -53,6 +53,27 @@ try {
     const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
     ctx.scale(4, 4);
     ctx.imageSmoothingEnabled = false;
+    // 原包侦察兵头顶前五行的黑蓝轮廓每行最多两段，只有一格浅色反光。
+    // 四倍采样下一格为 16 个像素，另查灰盔高光和军帽徽记。
+    function checkCrown(typeId: number, key: string, x: number, y: number) {
+      const w = 13 * 4;
+      const pixels = ctx.getImageData(x * 4, y * 4, w, 5 * 4).data;
+      let cool = 0, silver = 0, gold = 0, spans = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const left = i % (4 * w) === 0;
+        if (left) spans = 0;
+        if (pixels[i + 3] < 128) continue;
+        if (left || pixels[i - 1] < 128) spans++;
+        if (typeId === 1 && spans > 2) throw new Error(key + " 侦察兵头顶有多处尖刺");
+        const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+        if (b > r + 6 && b < 105) cool++;
+        if (Math.min(r, g, b) > 105) silver++;
+        if (r > 170 && g > 100 && r > b + 60) gold++;
+      }
+      if (typeId === 1 && (cool < 80 || silver > 16)) throw new Error(key + " 侦察兵头顶缺少蓝黑色或银色过亮");
+      if (typeId === 2 && silver < 160) throw new Error(key + " 缺少灰色头盔");
+      if (typeId === 18 && gold < 8) throw new Error(key + " 缺少军帽金色徽记");
+    }
     // 同一人可以有相同的重复帧，原作中不同的姿势和配色则不能退化为同一张图。
     let count = 0;
     for (const { typeId, spriteDef } of actors) {
@@ -60,10 +81,22 @@ try {
       const heads = new Set<string>();
       const brows = new Set<string>();
       const poses = new Set<number>();
+      let headCount = 0;
       for (const [frameIndex, sequence] of spriteDef.sequencePoseIndices.entries()) {
         for (const [currentFrame, group] of sequence.entries()) {
           if (poses.has(group)) continue;
           poses.add(group);
+          const parts = spriteDef.poseModuleFrames[group];
+          const low = group === 14;
+          if (typeId !== 18) {
+            if (parts.includes(0)) headCount++;
+            // 低头用 8 号整片，倒地只露身体和手。其余姿势由 0 号头按兵种叠加头盔。
+            if (parts.includes(low ? 21 : 23) !== (typeId === 2 && group !== 15)) {
+              throw new Error(`${typeId}/${group} 原包头盔层异常`);
+            }
+          }
+          const head = typeId === 18 ? parts.findIndex(id => id === 10 || id === 11)
+            : typeId === 2 ? parts.indexOf(low ? 21 : 23) : parts.indexOf(low ? 8 : 0);
           for (const drawParam of typeId === 18 ? [0] : [0, 1, 2]) {
             const actor = { typeId, spriteDef: spriteDef as unknown as SpriteDef, frameIndex, currentFrame, drawParam, orientation: 0 };
             const key = [typeId, group, drawParam].join("/");
@@ -76,6 +109,11 @@ try {
             const signature = canvas.toDataURL();
             if (images.has(signature)) throw new Error(key + " 姿势或配色重复");
             images.add(signature);
+            if (head >= 0 && (typeId === 1 || !drawParam)) {
+              // 8 号片的头顶在片内 x=8，头盔和军帽则直接取原包叠层位置。
+              checkCrown(typeId, key, 32 + spriteDef.poseModuleOffsetX[group][head] + (low && typeId === 1 ? 8 : 0),
+                48 + spriteDef.poseModuleOffsetY[group][head]);
+            }
             if (typeId !== 18 && group === 4) {
               // 待机头部的前 11 格是独立的头盔层，黑发不染色，头盔跟随制服。
               heads.add(ctx.getImageData(23 * 4, 8 * 4, 13 * 4, 11 * 4).data.join());
@@ -120,6 +158,7 @@ try {
           }
         }
       }
+      if (typeId !== 18 && headCount !== 13) throw new Error(typeId + " 原包头部姿势数有变");
       if (typeId !== 18 && heads.size !== (typeId === 2 ? 3 : 1)) throw new Error(typeId + " 头部换色错误");
       if (typeId === 1 && brows.size !== 1) throw new Error("侦察兵抬臂时眉眼被遮挡");
     }

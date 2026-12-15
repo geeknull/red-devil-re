@@ -1,5 +1,5 @@
 import { ActorType, FLIP_VERTICAL_BIT, MIRROR_FLAG, SEQUENCE_MASK } from "../../../game1/src/constants.ts";
-import { drawUnit, type CellArt } from "../hd/uniform.ts";
+import { drawUnit, Tailor, type CellArt } from "../hd/uniform.ts";
 import { load } from "../hd/view.ts";
 import type { drawActor } from "./actors.ts";
 import { infantry } from "./troops.ts";
@@ -80,6 +80,42 @@ function tint(ctx: CanvasRenderingContext2D, id: number, palette: number, helmet
   ctx.putImageData(pixels, 0, 0);
 }
 
+// 侦察兵没有叠加 23、21 号头盔。沿原包 13×15 头部的起伏画短发，
+// 保留额前和后脑的蓝黑反光。8 号片的头与躯干连在一起，按耳朵和眉骨定位。
+function scoutHead(ctx: CanvasRenderingContext2D, sheet: HTMLImageElement, low: boolean, w: number, h: number) {
+  ctx.save();
+  const face = low ? "M7.9 9.7L8.2 6.8 13 5 18 6 19 8.6H30V31H0V12H7.9Z"
+    : "M2 8L3 6 6 4.5 10 5 11 9 10.8 12H13V15H0V8.6Z";
+  ctx.clip(new Path2D(face));
+  ctx.drawImage(sheet, ...(low ? poses[8] : common[0]), 0, 0, w, h);
+  ctx.restore();
+  ctx.save();
+  if (low) {
+    ctx.clip(new Path2D("M0 0H25V6L17 9L14 11H0Z"));
+    ctx.transform(.95, -.35, .36, .85, 3.35, 3.02);
+  }
+  const p = new Tailor(ctx, 0);
+  p.shape(
+    "M.65 6.1L.9 5 .4 5.4Q.25 3.9 1.9 2.7L1.35 2.8Q2.2 1.65 4.45 1.45L4 1Q5.5 .05 7.5 1.05" +
+    "L8.85 1.48 10 1.18 9.72 1.88Q11.6 2.2 12.3 4.5L11.8 4.2Q12.9 6 12.2 8.1" +
+    "L12 7.5 11.7 10.4 11.3 10.1 10.3 11.8 10.2 11 9.7 12.2 9.2 11.3Q10.8 7.9 8.4 8.1" +
+    "L7.4 9.6 7 9.6 6.4 7.9 5.8 5.9 4.7 6.7 4.9 6.2 2.1 7.6 2.4 6.6 1.1 7.1 1.5 6.1Z",
+    p.wash(0, 10, "#10121b", "#1d2532", "#121725", "#090d17", "#15131b"), .65);
+  p.shape("M.7 5.6Q2 1.3 7.5 1.3L5.1 2.1Q8.4 1.4 10.1 2.6L8 2.4Q4.7 3.3 .7 5.6",
+    p.wash(1, 5.5, "#192130", "#394861", "#233048", "#131725"), 0);
+  p.shape("M.9 6Q3.8 3.6 8.8 2.9Q7.3 3.4 6 4.9L7.5 4.5Q5.1 6 1.2 6.3L2.7 5.3Z",
+    p.wash(3, 6, "#384862", "#1c2537", "#060912"), 0);
+  p.line("M1.4 3.9Q2.3 2.9 3.3 2.7M4.7 2.8L6.3 2.3M10.4 3.2L11.4 4.2", "#596e85", .3);
+  p.line("M1.7 4.5L3.9 3.5M5 3.3L6.4 3M9.6 3.3L10 3.9M9.2 4.9L10.8 6.7", "#37455c", .36);
+  p.shape("M.7 5.2Q1.4 3.4 5.5 2Q3.5 3.3 .7 5.2M3.6 5Q7 2.6 9.6 3L7.2 3.8 7.8 3.3Z", "#070911aa", 0);
+  p.shape("M2.9 6.3L5.3 4.4 4.8 5 7 4Q5 5.7 2.9 6.3M8 2Q11 2.3 11.9 5L10.3 3.3Z", "#42516b8c", 0);
+  p.line("M3.7 1.8L6.1 1.4M4.2 4.1L6.8 2.7M7.3 4.3L8.7 3.5M9.1 2Q10.7 2.8 11.8 6M10.5 8.2L10.8 9.3", "#11101c", .29);
+  p.shape("M6.8 7.4Q8.4 5.9 10.4 7.7Q9.1 6.7 6.8 7.4M8.4 4.6Q10.8 5.1 11 6.7Z", "#394357b5", 0);
+  p.shape("M.9 5.7Q1.9 3.8 4.3 3.2L2.7 4.2 3.3 4Z M4.3 4.2Q5.8 3 7.4 3.1L6.4 3.4 5.5 4.1 5.6 3.8Z", "#8196ab48", 0);
+  p.line("M7.2 5Q9.1 4 11.8 8M6.9 6.4Q9.3 5.6 10.9 9.1", "#080d16", .55);
+  ctx.restore();
+}
+
 function parts(uniform: HTMLImageElement, action: HTMLImageElement, coat: HTMLImageElement,
   helmet: boolean, commander: boolean): CellArt {
   const cache = new Map<number, HTMLCanvasElement>();
@@ -107,6 +143,8 @@ function parts(uniform: HTMLImageElement, action: HTMLImageElement, coat: HTMLIm
     } else if (helmet && (id === 8 || id === 21)) {
       // 低头时，原包的头盔相对身体右移 8、上移 1。
       ctx.drawImage(action, ...poses[21], id === 8 ? 0 : -8, id === 8 ? -1 : 0, 30, 32);
+    } else if (id === 0 || id === 8) {
+      scoutHead(ctx, id === 0 ? uniform : action, id === 8, w, h);
     } else if (id === 11) {
       // 抛出前两格的膝盖在同一位置，小腿从膝盖下缘接起。
       ctx.drawImage(uniform, 936, 918, 145, 112, 0, 0, 11, h);
@@ -119,7 +157,7 @@ function parts(uniform: HTMLImageElement, action: HTMLImageElement, coat: HTMLIm
       ctx.clip();
       ctx.drawImage(action, 978, 269, 73, 31, 10, 0, 10, h);
     } else if (common[id]) {
-      const top = id === 0 || id === 1 ? 0 : -.25;
+      const top = id === 1 ? 0 : -.25;
       ctx.drawImage(uniform, ...common[id], 0, top, w, h - top);
     } else if (id === 6 || id === 7 || id === 17 || id === 18) {
       // 原图第 7、17 片后坐时手臂右移一格，腰带和膝盖保持不动。
