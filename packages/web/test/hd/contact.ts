@@ -8,6 +8,10 @@ import { GameCanvas } from "../../../game2/src/GameCanvas.ts";
 import { drawActor as drawFirst } from "../../src/game1-hd/actors.ts";
 import { loadPlayer } from "../../src/game1-hd/painted-player.ts";
 import { loadFoes } from "../../src/game1-hd/foes.ts";
+import { loadPeople } from "../../src/game1-hd/painted-people.ts";
+import { checkPlayer } from "../game1-hd/painted-player.ts";
+import { checkPeople } from "../game1-hd/painted-people.ts";
+import { checkSequences } from "../game1-hd/sequences.ts";
 import { checkProps } from "../game1-hd/painted-props.ts";
 import { load } from "../../src/hd/view.ts";
 import { drawActor as drawSecond } from "../../src/game2-hd/actors.ts";
@@ -112,13 +116,18 @@ function sheets(table: Int16Array[], expected: number, draw: Draw, role = "主�
 }
 
 // 非主角的部分图集在首关没有加载。只在独立页面结束回放后取样，用完即关闭页面。
-export async function troops(game: 1 | 2, firstLevel = false) {
+export async function troops(game: 1 | 2, painted = false) {
   if (game === 1) {
-    const draw = firstLevel ? await loadFoes() : drawFirst;
-    if (firstLevel) await checkProps();
+    const troops = painted ? await loadFoes() : drawFirst;
+    const people = painted ? await loadPeople() : drawFirst;
+    if (painted) {
+      await checkSequences();
+      await checkProps();
+      checkPeople(people);
+    }
     const actors = [[1, "侦察兵", 15], [2, "士兵", 15], [4, "白衣老人", 2], [5, "被俘特工", 2], [18, "军官", 10]] as const;
     return actors.flatMap(([typeId, name, count]) => {
-      if (firstLevel && (typeId === 4 || typeId === 5)) return [];
+      const draw = typeId === 4 || typeId === 5 ? people : troops;
       const def = First.loadFromBin(typeId)!;
       return sheets(def["sequencePoseIndices"], count, ({ action, frame }, original, hd) => {
         def.paintSequenceFrame(original, x, y, action, frame, 0, 0);
@@ -140,20 +149,21 @@ export async function troops(game: 1 | 2, firstLevel = false) {
 }
 
 /** 在首关已载入人物后调用。仅借用精灵定义，不调用 player.paint 或构造新演员。 */
-export async function contact(game: 1 | 2, firstLevel = false): Promise<string[]> {
+export async function contact(game: 1 | 2, painted = false): Promise<string[]> {
   if (game === 1) {
-    const draw = firstLevel ? await loadPlayer(await load("game1-hd/a-hero.webp")) : drawFirst;
+    const draw = painted ? await loadPlayer(await load("game1-hd/a-hero.webp")) : drawFirst;
     const hero: GameScreen["player"] = Object.create(GameScreen.instance.player);
     const def = hero.spriteDef;
     // 一代原版拼帧会借用全局调色缓冲并分配合成图序号。同步输出后恢复现场。
     const pixels = SpriteAtlas.pixelBuffer.slice(), serial = Image["synthSeq"];
     try {
+      if (painted) checkPlayer(draw, def);
       return sheets(def["sequencePoseIndices"], 50, ({ action, frame }, original, hd) => {
         hero.frameIndex = action;
         hero.currentFrame = frame;
         def.paintSequenceFrame(original, x, y, action, frame, hero.drawParam, hero.orientation);
         return draw(hd, hero, x, y);
-      }, firstLevel ? "红帽" : "主角");
+      }, painted ? "红帽" : "主角");
     } finally {
       SpriteAtlas.pixelBuffer.set(pixels);
       Image["synthSeq"] = serial;

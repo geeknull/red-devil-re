@@ -1,7 +1,7 @@
-import type { TileMap } from "../../../game1/src/TileMap.ts";
+import { TileMap } from "../../../game1/src/TileMap.ts";
 import { load } from "../hd/view.ts";
 import { Brush } from "./mountain.ts";
-import { recesses } from "./terrain.ts";
+import { recesses, worksTerrain } from "./terrain.ts";
 
 type Art = {
   wall: HTMLImageElement;
@@ -12,14 +12,77 @@ type Art = {
   range: HTMLImageElement;
 };
 
-// 第一关的山体仍由 image.bin[4] 的图号决定。局部纹理用世界坐标取样，
+type Ridge = { left: number; row: number; peaks: number[]; right: number; strip?: HTMLCanvasElement };
+
+// 每一片山口的雪线由原图集的山峰格定位。图号 43 是西侧崖边，42 是东侧崖边。
+// 第二关右侧两棵树和第三关的三处山口高度不同，不能沿用首关的分界列。
+function skyline(map: TileMap) {
+  const edges = new Map<number, Ridge>();
+  for (let row = 0; row < map.getPixelHeight() / 16; row++) {
+    let ridge: Ridge = { left: 0, row, peaks: [], right: 0 };
+    for (let x = 0; x < map.getPixelWidth() / 16; x++) {
+      const id = map["resolveTileIndex"](x * 16, row * 16);
+      if (id === 43) ridge = { left: x + 1, row, peaks: [], right: 0 };
+      // 原峰顶在 47、48 两块交界。第三关小山口只有右半边 48。
+      if (id === 48) ridge.peaks.push(x);
+      if (id === 42 || id === 43 || (id >= 45 && id <= 49) || id === 7 || id === 8 || id === 16) {
+        ridge.right = x + 1;
+        edges.set(x, ridge);
+      }
+    }
+  }
+  return edges;
+}
+
+// 原稿两处峰尖在横坐标 546、1841。山口两边各多取一格天空，给 43、41 的崖尖留出余量。
+// 第二关有四个峰，取两遍原画，重叠两格的雾带把中间的两段山麓连起来。
+function projectRidge({ left, right, peaks }: Ridge, range: HTMLImageElement) {
+  const strip = document.createElement("canvas");
+  strip.width = (right - left + 2) * 64;
+  strip.height = 192;
+  const c = strip.getContext("2d")!;
+  for (let i = 0; i < peaks.length; i += 2) {
+    const layer = document.createElement("canvas");
+    layer.width = strip.width;
+    layer.height = strip.height;
+    const g = layer.getContext("2d")!;
+    g.imageSmoothingQuality = "high";
+    const column = (x: number) => (x - left + 1) * 64;
+    const start = i ? column((peaks[i - 1] + peaks[i]) / 2 - 1) : 0;
+    const end = peaks[i + 2] ? column((peaks[i + 1] + peaks[i + 2]) / 2 + 1) : strip.width;
+    const first = column(peaks[i]);
+    g.drawImage(range, 0, 0, 546, range.height, start, -82, first - start, 344);
+    if (peaks[i + 1]) {
+      const second = column(peaks[i + 1]);
+      g.drawImage(range, 546, 0, 1295, range.height, first, -82, second - first, 344);
+      g.drawImage(range, 1841, 0, range.width - 1841, range.height, second, -82, end - second, 344);
+    } else {
+      g.drawImage(range, 546, 0, 754, range.height, first, -82, end - first, 344);
+    }
+    if (i) {
+      g.globalCompositeOperation = "destination-in";
+      const fade = g.createLinearGradient(start, 0, start + 128, 0);
+      fade.addColorStop(0, "transparent");
+      fade.addColorStop(1, "black");
+      g.fillStyle = fade;
+      g.fillRect(0, 0, strip.width, strip.height);
+    }
+    c.drawImage(layer, 0, 0);
+  }
+  return strip;
+}
+
+// 前三关的山体由 image.bin[4] 的图号决定。局部纹理用世界坐标取样，
 // 同一层的石脉和地面能穿过相邻格，镜头移动时不重新随机。
 class Valley extends Brush {
   column = 0;
   row = 0;
 
-  constructor(c: CanvasRenderingContext2D, grain: HTMLImageElement, peaks: HTMLImageElement, readonly art: Art) {
-    super(c, grain, peaks);
+  readonly horizon;
+
+  constructor(c: CanvasRenderingContext2D, readonly map: TileMap, readonly art: Art) {
+    super(c);
+    this.horizon = skyline(map);
     c.imageSmoothingQuality = "high";
   }
 
@@ -157,12 +220,14 @@ class Valley extends Brush {
     }
   }
 
-  // 左右山口的天际线相隔三行。按峰谷所在列对齐两座雪山，山体前缘沿用原图的裁切线。
+  // 雪山和前景山脊使用同一天际线。山口之外只有云和天空，如第二关顶部的岩缝。
   distance(id: number) {
     const c = this.c;
-    const east = this.column >= 25;
-    const y = (this.row - (east ? 1 : 4)) * 64;
-    const x = (this.column - (east ? 26 : 0)) * 64;
+    // 崖尖 40/41 会在最后一格雪山右侧再伸出两格，天空仍需延续至石壁。
+    const ridge = this.horizon.get(this.column)
+      ?? this.horizon.get(this.column - 1) ?? this.horizon.get(this.column - 2);
+    const y = (this.row - (ridge?.row ?? 4)) * 64;
+    const x = (this.column - (ridge?.left ?? 0)) * 64;
     if (y < -64) {
       this.rect(this.wash(-256 - y, -64 - y, "#419eed", "#61b5f7", "#7cc4fa"));
       if (id === 55 || id === 57) {
@@ -175,14 +240,20 @@ class Valley extends Brush {
       }
       return;
     }
-    const left = -113 - x;
-    c.drawImage(this.art.range, left, -146 - y, 1032, 344);
-    if (left + 1032 < 64) {
-      c.save();
-      c.translate(left + 2064, 0);
-      c.scale(-1, 1);
-      c.drawImage(this.art.range, 0, -146 - y, 1032, 344);
-      c.restore();
+    // 首关两个山口都正好容纳原稿的一对雪峰。其余山口按照各自的峰间距离铺开。
+    if (ridge && ridge.peaks.length && !(ridge.peaks.length === 2 && ridge.peaks[1] - ridge.peaks[0] === 9)) {
+      ridge.strip ??= projectRidge(ridge, this.art.range);
+      c.drawImage(ridge.strip, -64 - x, -64 - y);
+    } else {
+      const left = -113 - x;
+      c.drawImage(this.art.range, left, -146 - y, 1032, 344);
+      if (left + 1032 < 64) {
+        c.save();
+        c.translate(left + 2064, 0);
+        c.scale(-1, 1);
+        c.drawImage(this.art.range, 0, -146 - y, 1032, 344);
+        c.restore();
+      }
     }
     this.rect(this.wash(-64 - y, 128 - y, "#7cc4fa", "#e5ebfc33", "#d3d4ef8b"));
   }
@@ -191,6 +262,15 @@ class Valley extends Brush {
   readonly roots: [number, number][] = [];
   tree(id: number) {
     if (id === 7) this.roots.push([this.column * 64, this.row * 64]);
+    // 第二关两处只有 17 号树干，上面没有 8 号树冠。单独取树干和根部，保留山峰。
+    if (id !== 17 || this.map["resolveTileIndex"](this.column * 16, (this.row - 1) * 16) === 8) return;
+    const c = this.c;
+    c.save();
+    c.clip(new Path2D("M5 8L10 11 8 3 13 5 17 11 22 15 21 3 26 6 29 1 32 10 37 15 42 7 49 3 45 11 54 7 53 65H2Z"));
+    c.drawImage(this.art.tree, 250, 400, 294, 352, 3, 0, 50, 60);
+    c.restore();
+    this.fill("#13281c", "M2 64L13 58 25 54 32 56 43 53 55 57 64 64Z");
+    this.moss(19, 58, 26, 1);
   }
 
   canopy(long: boolean) {
@@ -212,12 +292,12 @@ class Valley extends Brush {
   }
 }
 
-function paint(map: TileMap, grain: HTMLImageElement, peaks: HTMLImageElement, art: Art) {
+function paint(map: TileMap, art: Art) {
   const sheet = document.createElement("canvas");
   sheet.width = map.getPixelWidth() * 4;
   sheet.height = map.getPixelHeight() * 4;
   const c = sheet.getContext("2d")!;
-  const brush = new Valley(c, grain, peaks, art);
+  const brush = new Valley(c, map, art);
   c.fillStyle = "#041211";
   c.fillRect(0, 0, sheet.width, sheet.height);
   c.globalAlpha = 0.43;
@@ -247,11 +327,11 @@ function paint(map: TileMap, grain: HTMLImageElement, peaks: HTMLImageElement, a
   return sheet;
 }
 
-export async function loadLandscape(grain: HTMLImageElement, peaks: HTMLImageElement) {
-  const [wall, ledge, tree, leaves, range, slate] = await Promise.all([
+export async function loadLandscape() {
+  const [wall, ledge, tree, leaves, range, slate, works] = await Promise.all([
     load("game1-hd/a-landwall.webp"), load("game1-hd/a-landledge.webp"),
     load("game1-hd/a-landtree.webp"), load("game1-hd/a-landherbs.webp"), load("game1-hd/a-landrange.webp"),
-    load("game1-hd/a-landslate.webp"),
+    load("game1-hd/a-landslate.webp"), load("game1-hd/a-landworks.webp"),
   ]);
   const herbs = document.createElement("canvas");
   herbs.width = leaves.width;
@@ -260,8 +340,10 @@ export async function loadLandscape(grain: HTMLImageElement, peaks: HTMLImageEle
   c.filter = "hue-rotate(15deg) saturate(144%) brightness(104%)";
   c.drawImage(leaves, 0, 0);
   const cache = new WeakMap<TileMap, HTMLCanvasElement>();
-  return (ctx: CanvasRenderingContext2D, map: TileMap) => {
-    if (!cache.has(map)) cache.set(map, paint(map, grain, peaks, { wall, ledge, tree, herbs, range, slate }));
+  const drawWorks = worksTerrain(works);
+  return (ctx: CanvasRenderingContext2D, map: TileMap, atlas = TileMap.loadedAtlasId) => {
+    if (atlas === 1 || atlas === 2) return drawWorks(ctx, map, atlas);
+    if (!cache.has(map)) cache.set(map, paint(map, { wall, ledge, tree, herbs, range, slate }));
     const w = map.viewportWidth, h = map.viewportHeight;
     ctx.drawImage(cache.get(map)!, map["viewportOriginX"] * 4, map["viewportOriginY"] * 4, w * 4, h * 4, 0, 0, w, h);
   };

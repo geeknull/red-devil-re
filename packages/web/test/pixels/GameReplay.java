@@ -112,7 +112,8 @@ public final class GameReplay {
                 out.write(rgb);
             }
             var store = RecordStore.openRecordStore(storeName, false);
-            Files.write(Path.of("saved.bin"), store.getRecord(1));
+            // 空存档的动作短回放会在首次结算前结束，此时原包还没写过第 1 条记录。
+            Files.write(Path.of("saved.bin"), store.getNumRecords() == 0 ? new byte[0] : store.getRecord(1));
             store.closeRecordStore();
             if (index != frames.length || next != -1) throw new IllegalStateException("存在未采样的帧或未处理的按键");
         }

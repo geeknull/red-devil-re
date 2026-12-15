@@ -11,7 +11,7 @@ export const GAME1_KEYMAP: Record<string, number> = {
   KeyI: 49, // bit1024
   KeyP: -6, // 暂停（keyPressed: -6 在关卡内→暂停）
   Escape: -7, Backspace: -7, // 退出关卡 / 暂停时恢复（keyPressed: -7）
-  // 原始数字键直通（含 4/6：原版 h_I 对键码 52/54 有 case，52→换弹、54→手雷，补齐别名）
+  // 数字键原样传入。一代实战中 4 与 I 同为投掷，6 与 L 同为换弹。
   Digit0: 48, Digit1: 49, Digit2: 50, Digit3: 51, Digit4: 52, Digit5: 53, Digit6: 54, Digit7: 55, Digit8: 56, Digit9: 57,
   NumpadMultiply: 42, // 手机 * 键（h_I: 42→bit16 开火，与 空格/0/7/8 同效）
 };

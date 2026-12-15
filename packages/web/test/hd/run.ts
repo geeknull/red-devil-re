@@ -7,6 +7,7 @@ import { scenes } from "../pixels/cases.ts";
 import { frameVerifier, verifyStates } from "../pixels/compare.ts";
 import { loadScript } from "../pixels/fixture.ts";
 import { checkSwitch } from "./switch.ts";
+import { checkActions } from "../game1-hd/actions.ts";
 
 // 从正式 HTML 启动。测试构建只额外加载观察脚本，所有请求留在本机。
 const root = resolve(import.meta.dirname, "../..");
@@ -47,7 +48,7 @@ async function boot(page: Page, game: Game, mode: Mode, retry: boolean) {
     await route.fulfill({ status: 404 });
   });
   if (retry && game === 1) {
-    await page.route("**/game1-hd/jeep.webp", route => route.fulfill({ status: 404 }), { times: 1 });
+    await page.route("**/game1-hd/a-story-jeep.webp", route => route.fulfill({ status: 404 }), { times: 1 });
   } else if (retry) {
     // 二代的高清素材已由代码按图号绘制，直接模拟第二块画布初始化失败。
     await page.addInitScript(() => {
@@ -296,11 +297,24 @@ async function campaign(page: Page, game: Game, samples: number[]) {
     { scene, script, samples, capture: !!dir });
   verifyStates(scene, script, trace);
   verifier.finish();
-  assert.deepEqual(trace.hero, game === 1
-    ? { calls: 5702, briefings: 0, groups: 41, fallback: 0, others: [1, 2, 4, 5, 18], missing: [] }
-    : { calls: 5564, briefings: 195, groups: 49, fallback: 0, others: [1, 2, 3, 4, 5, 6], missing: [] });
-  if (game === 2) console.log(`二代任务简报底图另有 ${trace.hero.briefings} 次主角高清绘制`);
-  console.log(`游戏${game} 连续通关实际出现主角 ${trace.hero.groups} 组，${trace.hero.calls} 次绘制均使用高清素材，另有 ${trace.hero.others.length} 类人物无回退`);
+  const { actors, illustrations, ...hero } = trace.hero;
+  assert.deepEqual(hero, game === 1
+    ? { calls: 5702, briefings: 0, groups: 41, fallback: 0, missing: {} }
+    : { calls: 5564, briefings: 195, groups: 49, fallback: 0, missing: {} });
+  if (game === 1) {
+    // 按原图号分别核对调用次数，既要接管每一帧，也不能整类漏绘后仍报告「零回退」。
+    assert.deepEqual(actors, {
+      0: 5702, 1: 6193, 2: 2464, 3: 1178, 4: 38, 5: 268, 6: 653, 7: 169, 8: 1459, 9: 559,
+      10: 2232, 11: 1001, 12: 56, 13: 38, 14: 2213, 15: 8, 16: 963, 17: 1553, 18: 65, 19: 555,
+      20: 2028, 21: 1101, 22: 637,
+    });
+    assert.deepEqual(illustrations, { 0: 921, 4: 71, 5: 71, 8: 221, 13: 426, 18: 70 });
+    console.log("一代八关实战 23 类共 31,133 次绘制，菜单和过场另有 1,780 次，均无回退");
+  } else {
+    assert.deepEqual(Object.keys(actors).map(Number), [1, 2, 3, 4, 5, 6]);
+    console.log(`二代任务简报底图另有 ${hero.briefings} 次主角高清绘制，另有 6 类人物无回退`);
+  }
+  console.log(`游戏${game} 连续通关实际出现主角 ${hero.groups} 组，${hero.calls} 次绘制均使用高清素材`);
   assert.equal(trace.levels, game === 1 ? 8 : 7);
   if (dir) {
     await mkdir(dir, { recursive: true });
@@ -314,30 +328,31 @@ async function campaign(page: Page, game: Game, samples: number[]) {
 
 export async function runHD(game: Game, samples: number[]) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-  try {
-    for (const [mode, retry] of [
-      ["classic", false], ["hd", true], ["compare", false], ["compare", true], ["hd", false],
-    ] as const) {
-      const page = await browser.newPage({ viewport: { width: 1280, height: 1024 } });
-      const errors: string[] = [];
-      page.on("pageerror", e => errors.push(e.stack ?? e.message));
-      await boot(page, game, mode, retry);
-      if (mode === "hd" && !retry) await campaign(page, game, samples);
-      else await keyboard(page, game, mode, retry);
-      assert.deepEqual(errors, []);
-      assert.equal(await page.locator("#err").textContent(), "");
-      await page.close();
-    }
-    const page = await browser.newPage();
+  async function visit(mode: Mode, retry: boolean, check: (page: Page) => Promise<void>) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 1024 } });
     const errors: string[] = [];
     page.on("pageerror", e => errors.push(e.stack ?? e.message));
-    await boot(page, game, "compare", false);
-    await checkSwitch(page, game);
-    await saveSheets(game, await page.evaluate(game => window.troops(game), game), 6);
-    if (game === 1) await saveSheets(1, await page.evaluate(() => window.troops(1, true)), 18);
+    await boot(page, game, mode, retry);
+    await check(page);
     assert.deepEqual(errors, []);
     assert.equal(await page.locator("#err").textContent(), "");
     await page.close();
+  }
+  try {
+    if (game === 1) {
+      for (const left of [false, true]) await visit("compare", false, page => checkActions(page, left));
+    }
+    for (const [mode, retry] of [
+      ["classic", false], ["hd", true], ["compare", false], ["compare", true], ["hd", false],
+    ] as const) {
+      await visit(mode, retry, page => mode === "hd" && !retry
+        ? campaign(page, game, samples) : keyboard(page, game, mode, retry));
+    }
+    await visit("compare", false, async page => {
+      await checkSwitch(page, game);
+      await saveSheets(game, await page.evaluate(game => window.troops(game), game), 6);
+      if (game === 1) await saveSheets(1, await page.evaluate(() => window.troops(1, true)), 18);
+    });
   } finally {
     await browser.close();
   }

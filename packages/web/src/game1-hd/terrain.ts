@@ -1,6 +1,4 @@
-import { getCachedImage, type Image } from "@red-devil/j2me-shim";
-import { TileMap } from "../../../game1/src/TileMap.ts";
-import { mountain, wallTexture } from "./mountain.ts";
+import type { TileMap } from "../../../game1/src/TileMap.ts";
 import { industrial } from "./industrial.ts";
 import { visibleTiles } from "./tiles.ts";
 
@@ -26,50 +24,25 @@ export function recesses(map: TileMap) {
   return shadows;
 }
 
-// 图集只画一次。原图和高清图每行的格数相同，原作已定义空白、遮挡和物件摆放。
-function atlasCanvas(entry: number, grain: HTMLImageElement, peaks: HTMLImageElement) {
-  const source = getCachedImage<Image>("/res/image.bin", entry);
-  const canvas = document.createElement("canvas");
-  canvas.width = source.getWidth() * 4;
-  canvas.height = source.getHeight() * 4 * (entry === 4 ? 3 : 1);
-  const ctx = canvas.getContext("2d")!;
-  if (entry === 4) mountain(ctx, grain, peaks);
-  else industrial(ctx, entry);
-  return canvas;
-}
-
-export function terrain(grain: HTMLImageElement, peaks: HTMLImageElement) {
+// 只缓存两套图集，不生成覆盖整条道路的大画布。回卷时以原地图中的列、行选材，
+// 避免第五关跨过世界右沿时砖缝移动，末关震屏时最下沿也能接回顶部。
+export function worksTerrain(materials: HTMLImageElement) {
   const sheets = new Map<number, HTMLCanvasElement>();
-  const shadows = new WeakMap<TileMap, HTMLCanvasElement>();
-  const wall = wallTexture(grain);
-  return (ctx: Ctx, map: TileMap) => {
-    const entry = TileMap.loadedAtlasId + 4;
-    if (!sheets.has(entry)) sheets.set(entry, atlasCanvas(entry, grain, peaks));
-    const sheet = sheets.get(entry)!;
-    const columns = sheet.width / 64;
-    if (entry === 4) {
-      // 只在山体的深色衬底处透出石纹，不改变平台外形。俯仰与回卷都跟随地图原点。
-      const w = wall.width / 4, h = wall.height / 4;
-      for (let y = -(map["viewportOriginY"] % h); y < 176; y += h) {
-        for (let x = -(map["viewportOriginX"] % w); x < 176; x += w) {
-          ctx.drawImage(wall, x, y, w, h);
-        }
-      }
-      if (!shadows.has(map)) shadows.set(map, recesses(map));
-      ctx.imageSmoothingEnabled = true;
-      ctx.drawImage(shadows.get(map)!, map["viewportOriginX"], map["viewportOriginY"], 176, 176, 0, 0, 176, 176);
-      ctx.imageSmoothingEnabled = false;
+  return (ctx: Ctx, map: TileMap, atlas: 1 | 2) => {
+    let sheet = sheets.get(atlas);
+    if (!sheet) {
+      sheet = document.createElement("canvas");
+      sheet.width = 8 * 64;
+      sheet.height = (atlas === 1 ? 7 : 6) * 64 * 4;
+      industrial(sheet.getContext("2d")!, atlas + 4, materials);
+      sheets.set(atlas, sheet);
     }
+    const width = map.getPixelWidth(), height = map.getPixelHeight();
     visibleTiles(map, (id, x, y) => {
-      // 同样的图块允许不同叶脉、碎石和苔痕。用世界坐标挑选，来回走仍是同一幅图。
-      let variant = 0;
-      if (entry === 4) {
-        const wx = x + map["viewportOriginX"], wy = y + map["viewportOriginY"];
-        variant = ((wx / 16) ^ (wy / 16 * 7)) % 3;
-        // 图号 16 是树冠伸出的右枝。仅当右边确有这一格时才延长枝条。
-        if (id === 8) variant = Number(map["resolveTileIndex"](wx + 16, wy) === 16);
-      }
-      ctx.drawImage(sheet, id % columns * 64, (Math.floor(id / columns) + variant * 7) * 64, 64, 64, x, y, 16, 16);
+      const col = ((x + map["viewportOriginX"]) % width) / 16;
+      const row = ((y + map["viewportOriginY"]) % height) / 16;
+      const variant = (col * 7 ^ row * 13 ^ (col >> 2)) & 3;
+      ctx.drawImage(sheet, id % 8 * 64, Math.floor(id / 8) * 64 + variant * sheet.height / 4, 64, 64, x, y, 16, 16);
     });
   };
 }

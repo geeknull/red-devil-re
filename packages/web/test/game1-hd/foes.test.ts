@@ -74,6 +74,51 @@ try {
       if (typeId === 2 && silver < 160) throw new Error(key + " 缺少灰色头盔");
       if (typeId === 18 && gold < 8) throw new Error(key + " 缺少军帽金色徽记");
     }
+    // 以 t.bin 中的小图锚点检查短暂细节。灰点跟随调色板，白色亮点和手持物保持原色。
+    function checkAction(key: string, id: number, x: number, y: number, group: number, palette: number) {
+      function hits(u: number, v: number, w: number, h: number, color: (r: number, g: number, b: number) => boolean) {
+        const rgba = ctx.getImageData((x + u) * 4, (y + v) * 4, w * 4, h * 4).data;
+        let count = 0;
+        for (let i = 0; i < rgba.length; i += 4) {
+          if (rgba[i + 3] >= 120 && color(rgba[i], rgba[i + 1], rgba[i + 2])) count++;
+        }
+        return count;
+      }
+      const dye = (r: number, g: number, b: number) => palette === 0 ? Math.min(r, g, b) > 130
+        : palette === 1 ? r > 220 && g > 100 && b < 10 : g > 145 && g > r + 30 && b < 85;
+      // 正常站立、屈膝、跨步、受击用不同的小图。取鞋面中央检查三种深色皮革，
+      // 避开鞋底的黑线和旁边更亮的裤脚。
+      const toe: Record<number, [number, number]> = {
+        2: [0, 10], 3: [2, 11], 4: [0, 10], 5: [2, 11], 8: [20, 27], 11: [0, 4],
+        14: [8, 18], 15: [2, 29], 16: [9, 25], 19: [0, 0], 25: [13, 29], 26: [0, 11],
+      };
+      if (toe[id]) {
+        const count = hits(...toe[id], 8, 4, (r, g, b) => palette === 0 ? g > r + 4 && Math.abs(b - g) < 8
+          : palette === 1 ? r > g + 24 && g > b + 15 && g < 116 : g > r + 17 && r > b + 8 && g < 145);
+        if (count < 35) throw new Error(key + " 鞋面没有按原包换色");
+      }
+      if (id === 0 && (group === 10 || group === 11) &&
+          hits(2, 11, 4, 2, (r, g, b) => r > g + 30 && g > b + 12) < 45) {
+        throw new Error(key + " 出拳时下颌被衣袖遮挡");
+      }
+      if (id === 8 && hits(0, 18, 3, 4, dye) < 8) throw new Error(key + " 低头时缺少光点");
+      if ((id === 10 || id === 13) &&
+          hits(id === 10 ? 33 : 9, id === 10 ? 12 : 0, 7, 7, (r, g, b) => b > r + 10 && g > r) < 90) {
+        throw new Error(key + " 手持投掷物丢失或变色");
+      }
+      if ((id === 10 || id === 13) &&
+          hits(id === 10 ? 34 : 11, id === 10 ? 13 : 3.5, 3.5, 2, (r, g, b) => r > 140 && r > g + 30 && g > b + 18) < 18) {
+        throw new Error(key + " 投掷物前面看不到手指");
+      }
+      if (id === 20 && hits(0, 0, 9, 7, (r, g, b) => r > 220 && g > 175 && b < 145) < 110) {
+        throw new Error(key + " 站姿或蹲姿缺少闪光");
+      }
+      if (id === 22 && (!hits(16, 0, 2, 1, dye) || hits(14, 0, 1, 1, dye))) {
+        throw new Error(key + " 抛出时弧线末端缺少断点");
+      }
+      if (id === 25 && hits(0, 32, 12, 1, () => true)) throw new Error(key + " 受击时左脚未收起");
+      if (id === 27 && hits(2, 3, 2, 5, (r, g, b) => r > 220 && g < 40 && b < 80) < 20) throw new Error(key + " 受击缺少红点");
+    }
     // 同一人可以有相同的重复帧，原作中不同的姿势和配色则不能退化为同一张图。
     let count = 0;
     for (const { typeId, spriteDef } of actors) {
@@ -106,6 +151,10 @@ try {
               return ctx.getImageData(0, 0, width, height).data;
             };
             const upright = render(0);
+            if (typeId !== 18) {
+              parts.forEach((id, i) => checkAction(key, id, 32 + spriteDef.poseModuleOffsetX[group][i],
+                48 + spriteDef.poseModuleOffsetY[group][i], group, drawParam));
+            }
             const signature = canvas.toDataURL();
             if (images.has(signature)) throw new Error(key + " 姿势或配色重复");
             images.add(signature);
@@ -165,7 +214,7 @@ try {
     return count;
   }, { actors, mirror: MIRROR_FLAG, flip: FLIP_VERTICAL_BIT });
   assert.equal(total, (15 + 15) * 3 + 10);
-  console.log(`一代首关敌人 ${total} 组姿势与配色、接缝和三种翻转通过`);
+  console.log(`一代敌人 ${total} 组姿势与配色、接缝和三种翻转通过`);
 } finally {
   await browser.close();
 }

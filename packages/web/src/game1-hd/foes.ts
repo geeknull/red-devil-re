@@ -1,8 +1,8 @@
 import { ActorType, FLIP_VERTICAL_BIT, MIRROR_FLAG, SEQUENCE_MASK } from "../../../game1/src/constants.ts";
-import { drawUnit, Tailor, type CellArt } from "../hd/uniform.ts";
+import { drawUnit, Tailor, wardrobe, type CellArt } from "../hd/uniform.ts";
 import { load } from "../hd/view.ts";
 import type { drawActor } from "./actors.ts";
-import { infantry } from "./troops.ts";
+import { held } from "./hand.ts";
 
 type Crop = [number, number, number, number];
 
@@ -26,7 +26,7 @@ const officer: Record<number, Crop> = {
   12: [85, 572, 190, 101],
 };
 
-// 每片里只给布料和头盔换色。排除手持物、靴子和腰带，暖色皮肤与皮革另按饱和度保留。
+// 衣料和头盔使用亮色阶。手持物、腰带与靴面分开处理，暖色皮肤按饱和度保留。
 function cloth(id: number, x: number, y: number) {
   switch (id) {
     case 0: return false;
@@ -59,6 +59,22 @@ const ramps = [
   [0x100e14, 0x774400, 0xbb6600, 0xee8800, 0xffbb00, 0xffedaa],
   [0x100e14, 0x336611, 0x447733, 0x77aa44, 0x99cc66, 0xe2f6b4],
 ];
+// 靴面随原包调色板换成深灰、赭黄、墨绿。抬脚、侧蹲与受击各有自己的鞋口高度。
+const boots = [[0x22, 0x33, 0x33], [0x77, 0x44, 0], [0x33, 0x66, 0x11]];
+function leather(id: number, x: number, y: number) {
+  switch (id) {
+    case 2: case 3: case 4: case 5: case 26: return y >= .68;
+    case 8: return y > .84 && x > .62 || y > .78 && x > .84;
+    case 11: return y > .39 && (x < .42 || y > .51 || x > .81);
+    case 14: return x > .76 && y > .69 || x > .22 && x < .49 && y > .82;
+    case 15: return y > .865 || x > .74 && y > .81;
+    case 16: return x > .26 && x < .54 && y > .855 || x > .835 && y > .69;
+    case 19: return x < .49;
+    case 25: return x < .43 && y > .804 || y > .858;
+    default: return false;
+  }
+}
+
 function tint(ctx: CanvasRenderingContext2D, id: number, palette: number, helmet: boolean) {
   const ramp = ramps[palette];
   const { width, height } = ctx.canvas;
@@ -67,8 +83,19 @@ function tint(ctx: CanvasRenderingContext2D, id: number, palette: number, helmet
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i], g = data[i + 1], b = data[i + 2];
     const x = i / 4 % width / width, y = Math.floor(i / 4 / width) / height;
+    if (!data[i + 3]) continue;
+    if (leather(id, x, y)) {
+      // 只在皮革中间调叠色，鞋底的墨线、鞋头的高光保留原画。
+      const light = (r + 2 * g + b) / 4;
+      const weight = .85 * Math.max(0, Math.min(1, (light - 14) / 36, (192 - light) / 94));
+      for (let j = 0; j < 3; j++) {
+        const tone = Math.max(4, boots[palette][j] + light - 58);
+        data[i + j] += weight * (tone - data[i + j]);
+      }
+      continue;
+    }
     const brim = helmet && id === 8 && y < .342 - .25 * x;
-    if (!data[i + 3] || !(brim || cloth(id, x, y))) continue;
+    if (!palette || !(brim || cloth(id, x, y))) continue;
     const mix = Math.min(1, Math.max(0, (b - r * .52) / 36), Math.max(0, (g - 18) / 24));
     const tone = (r + 2 * g + b) / 204;
     const n = Math.min(4, Math.floor(tone));
@@ -116,11 +143,46 @@ function scoutHead(ctx: CanvasRenderingContext2D, sheet: HTMLImageElement, low: 
   ctx.restore();
 }
 
+// 20、22、27 依次为闪光、抛出时的白弧和受击点。只有白弧中的灰点随制服换色。
+const effects = wardrobe((p, id) => {
+  if (id === 20) {
+    p.shape("M0 3.5L2.6 2.6 .8 1.2 2.3 1.3 2.2 0Q6.6 .1 8.7 3.5Q6.4 7 2.2 7L2.4 5.7 .8 6 2.6 4.4Z",
+      p.wash(0, 7, "#ffa104", "#ffec19", "#fff872", "#ffe400", "#fa8700"), 0);
+    p.shape("M0 3.5L3.7 3 1.1 1.1 5.3 2.7 8.7 3.5 5.3 4.2 1.1 5.9 3.7 4Z", "#f0ffff", 0);
+  } else if (id === 22) {
+    p.line("M1.4 9.4Q4.7 3.7 13 .6", p.dye[2], .91);
+    p.line("M1.45 9.3Q4.8 3.65 10.7 1.49", "#f7ffff", .81);
+    p.line("M.5 11.5L.6 11.25M16 .5H17.5", p.dye[2], .86);
+  } else {
+    p.shape("M5 2.2L8 2 9 3.3 12 4.2 11.6 6.6 8.7 6.9 7.3 8H5.4L7.6 5.5 5 5 7.4 4Z",
+      p.wash(2, 8, "#dc152a", "#ff0423", "#e70419"), 0);
+    p.line("M3.3 3.3L3.7 3.7M2.4 5.5H3.7M3.2 7.7L3.6 7.4", "#ff0022", .87);
+  }
+});
+
+function details(ctx: CanvasRenderingContext2D, id: number, palette: number) {
+  if (id === 8) {
+    const p = new Tailor(ctx, palette);
+    p.line("M.4 18.5L.62 18.7M2.4 21.3L2.6 21.6", p.dye[2], .8);
+    p.line("M1.3 19.4L1.7 19.9", "#dbffff", .84);
+  } else if (id === 10 || id === 13) {
+    // 前摆、上举和松手后的轨迹是同一件道具。
+    if (id === 10) {
+      ctx.save();
+      ctx.clip(new Path2D("M34 12.4L40 12.7V20H32Z"));
+      ctx.clearRect(32, 12, 8, 8);
+      ctx.restore();
+    }
+    if (id === 10) held(ctx, 35.65, 15.25, false, true, 1.07);
+    else held(ctx, 12.45, 3.3, true, true, 1.08);
+  }
+}
+
 function parts(uniform: HTMLImageElement, action: HTMLImageElement, coat: HTMLImageElement,
   helmet: boolean, commander: boolean): CellArt {
   const cache = new Map<number, HTMLCanvasElement>();
   return (id, w, h, palette) => {
-    if (!commander && (id === 20 || id === 22 || id === 27)) return infantry(id, w, h, palette);
+    if (!commander && (id === 20 || id === 22 || id === 27)) return effects(id, w, h, id === 22 ? palette : 0);
     const key = id + palette * 4096;
     const previous = cache.get(key);
     if (previous) return previous;
@@ -145,10 +207,38 @@ function parts(uniform: HTMLImageElement, action: HTMLImageElement, coat: HTMLIm
       ctx.drawImage(action, ...poses[21], id === 8 ? 0 : -8, id === 8 ? -1 : 0, 30, 32);
     } else if (id === 0 || id === 8) {
       scoutHead(ctx, id === 0 ? uniform : action, id === 8, w, h);
+    } else if (id === 15 || id === 16) {
+      // 压低前臂露出下颌，保留后方伸出的肩带和两步中原有的靴子落点。
+      const source = poses[id];
+      const first = id === 15;
+      ctx.drawImage(action, ...source, 0, 0, w, h);
+      ctx.save();
+      ctx.clip(new Path2D(first ? "M0 0H12.3L11.2 6L9.4 8.5H0Z" : "M0 0H16L18 7L10 8.5H0Z"));
+      ctx.clearRect(0, 0, w, h);
+      ctx.restore();
+      ctx.clip(new Path2D(first ? "M0 0H12L12.5 6.5L15.5 10.5L10 13H0Z" : "M0 0H15L15.6 5.3L20.6 8.3L16 12H0Z"));
+      ctx.drawImage(action, ...source, 0, first ? 3.25 : 2.25, w, h);
+      ctx.globalCompositeOperation = "source-atop";
+      const p = new Tailor(ctx, 0);
+      p.shape(first ? "M.2 9.1Q2 8 5.7 9V13H.2Z" : "M.2 7.8Q2 6.8 5.6 7.1V12H.2Z",
+        p.wash(first ? 8 : 7, first ? 12 : 11, "#b23c1233", "#9c140798", "#480b07cc"), 0);
+    } else if (id === 25) {
+      // 受击时左脚稍收，右脚仍留在原锚点。
+      const [sx, sy, sw, sh] = poses[id];
+      const seam = Math.round(sh * 24 / h);
+      const leg = Math.round(sw * 12 / w);
+      ctx.drawImage(action, sx, sy, sw, seam, 0, 1.5, w, 22.5);
+      ctx.drawImage(action, sx, sy + seam, leg, sh - seam, 0, 24, 12, 7.5);
+      ctx.drawImage(action, sx + leg, sy + seam, sw - leg, sh - seam, 12, 24, w - 12, h - 24);
     } else if (id === 11) {
       // 抛出前两格的膝盖在同一位置，小腿从膝盖下缘接起。
       ctx.drawImage(uniform, 936, 918, 145, 112, 0, 0, 11, h);
-      ctx.drawImage(uniform, 1093, 918, 220, 112, 10.5, 0, 17.5, h);
+      ctx.drawImage(uniform, 1093, 918, 220, 112, 9.5, 0, 18.5, h);
+      // 两处膝盖分别延伸到小腿，布褶在前膝向左折回，在后膝往右下倾斜。
+      const p = new Tailor(ctx, palette);
+      p.shape("M.85 0H8.5Q7.2 1.1 2.3 2.1ZM10.5 0H20.7L21.7 2.4Q17.2.5 13.4 1.4Z",
+        p.wash(0, 2.4, "#6e6960", "#aaa698", "#3e3b3b"), 0);
+      p.line("M1.4 1.97L5.1 1.19M13.1 .1L17.9 1.72", "#dfddc6", .31);
     } else if (id === 19) {
       // 蹲姿下露出的一只靴与屈膝的裤脚。
       ctx.drawImage(uniform, 936, 965, 145, 65, 0, 0, 10, h);
@@ -167,6 +257,10 @@ function parts(uniform: HTMLImageElement, action: HTMLImageElement, coat: HTMLIm
       // 站姿在原片内压低前臂，露出眉眼，腰带高度不变。
       const top = standing ? 2.5 : 0;
       const split = standing ? 13 : 11;
+      if (!standing) {
+        // 蹲姿只移动上半身，裤脚接到下一片靴面，膝弯也留在同一处。
+        ctx.clip(new Path2D("M0 0H33V13H11Q8.5 12 10.2 10H0Z"));
+      }
       const upper = Math.round(sh * split / h);
       const offset = id === 17 ? 1 : 0;
       ctx.drawImage(action, sx, sy, sw, upper, offset, top, w - offset, split - top);
@@ -175,16 +269,20 @@ function parts(uniform: HTMLImageElement, action: HTMLImageElement, coat: HTMLIm
       const bottom = id === 10 || id === 12 ? .25 : 0;
       ctx.drawImage(action, ...poses[id], 0, 0, w, h + bottom);
     }
-    if (!commander && (id === 10 || id === 11 || id === 12)) {
+    if (!commander && [10, 11, 12, 17, 18, 19].includes(id)) {
       // 原作将两条小腿单列为一片，沿膝弯加一层折痕，收住上下两块布料的明暗差。
-      const shade = id === 11 ? ctx.createLinearGradient(0, 0, 0, 2.2) : ctx.createLinearGradient(0, h, 0, h - 1.2);
+      const shade = id === 11 || id === 19 ? ctx.createLinearGradient(0, 0, 0, 2.2) : ctx.createLinearGradient(0, h, 0, h - 1.2);
       shade.addColorStop(0, "#160e12cf");
       shade.addColorStop(1, "#160e1200");
       ctx.globalCompositeOperation = "source-atop";
       ctx.fillStyle = shade;
       ctx.fillRect(0, 0, w, h);
+      ctx.globalCompositeOperation = "source-over";
     }
-    if (palette && !commander) tint(ctx, id, palette, helmet);
+    if (!commander) {
+      tint(ctx, id, palette, helmet);
+      details(ctx, id, palette);
+    }
     cache.set(key, tile);
     return tile;
   };
@@ -199,7 +297,7 @@ export async function loadFoes(): Promise<typeof drawActor> {
   const flash = document.createElement("canvas");
   flash.width = 9 * 4;
   flash.height = 7 * 4;
-  flash.getContext("2d")!.drawImage(infantry(20, 9, 7, 0), 0, 11, 36, 17);
+  flash.getContext("2d")!.drawImage(effects(20, 9, 7, 0), 0, 11, 36, 17);
   const standing: CellArt = (id, w, h, palette) => id === 20 ? flash : scout(id, w, h, palette);
   const bomber = parts(...images, true, false);
   const commander = parts(...images, false, true);

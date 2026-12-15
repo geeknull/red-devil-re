@@ -1,6 +1,7 @@
 // 在连续回放的四倍画布上取样，避免单独测绘图函数时漏掉接错关卡或菜单的问题。
 export function checkStory(canvas: HTMLCanvasElement, frame: number) {
-  if (!(frame >= 97 && frame <= 99 || frame >= 119 && frame <= 121 || frame === 205 || frame === 664)) return;
+  const briefing = [700, 1768, 2592, 3366, 4146, 4790, 6195].includes(frame);
+  if (!briefing && !(frame >= 97 && frame <= 99 || frame >= 119 && frame <= 121 || frame === 205 || frame === 664)) return;
   const ctx = canvas.getContext("2d")!;
   const pixel = (x: number, y: number) => ctx.getImageData(x, y, 1, 1).data;
   function detail(x: number, y: number, w: number, h: number, label: string) {
@@ -21,7 +22,10 @@ export function checkStory(canvas: HTMLCanvasElement, frame: number) {
     if (red < 200) throw new Error(`一代 F${frame} 在主角头部未找到红帽`);
   }
 
-  if (frame <= 99) {
+  if (briefing) {
+    beret(68, 690);
+    detail(539, 54, 90, 59, frame === 1768 || frame === 3366 ? "简报人物" : "简报电台");
+  } else if (frame <= 99) {
     beret(550, 481);
     detail(94, 39, 184, 120, "标题红帽");
     detail(500, 590, 70, 65, "菜单驾驶员");

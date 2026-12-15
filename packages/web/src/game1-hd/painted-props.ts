@@ -1,5 +1,7 @@
 import { ActorType, FLIP_VERTICAL_BIT, MIRROR_FLAG, SEQUENCE_MASK } from "../../../game1/src/constants.ts";
 import type { drawActor } from "./actors.ts";
+import { airborne } from "./hand.ts";
+import { load } from "../hd/view.ts";
 
 type Ctx = CanvasRenderingContext2D;
 type Rect = [number, number, number, number];
@@ -49,31 +51,12 @@ function arrow(c: Ctx, frame: number) {
   c.stroke(shape);
 }
 
-export function ball(c: Ctx, angle: number) {
-  c.save();
-  c.rotate(angle);
-  c.lineWidth = .8;
-  c.strokeStyle = "#100e0c";
-  c.fillStyle = "#788082";
-  c.fillRect(-1.4, 2.5, 2.6, 2);
-  c.strokeRect(-1.4, 2.5, 2.6, 2);
-  c.beginPath();
-  c.arc(0, -.7, 3.6, 0, 2 * Math.PI);
-  const metal = c.createRadialGradient(-1, -2.5, .15, 0, -.7, 4);
-  metal.addColorStop(0, "#e4faff");
-  metal.addColorStop(.4, "#617783");
-  metal.addColorStop(.8, "#1b2427");
-  metal.addColorStop(1, "#475055");
-  c.fillStyle = metal;
-  c.fill();
-  c.stroke();
-  c.restore();
-}
-
 function sparks(c: Ctx, pose: number) {
   if (pose === 0) {
-    c.fillStyle = gloss(c, -3, 5, "#fd5213", "#fff8ad", "#f1110d");
-    c.fill(new Path2D("M-5 0L1 -3Q5 -3 3 2Z"));
+    c.fillStyle = gloss(c, -3, 5, "#ff2639", "#ffed59", "#ff2333");
+    c.fill(new Path2D("M-6 0L1 -2.7 4 -2 4.7 1 1 2.1Z"));
+    c.fillStyle = "#fcffef";
+    c.fill(new Path2D("M-1 -.6L1.2 -.9 1.5 -2.5 2.7 -1.3 4.9 -.35 3.3 .9 1.5 1.8 1 .4Z"));
     return;
   }
   for (let i = 0; i < 9; i++) {
@@ -85,36 +68,72 @@ function sparks(c: Ctx, pose: number) {
 
 // 白烟由一条亮线展开为烟团，末帧仅留零星碎屑。第 4 组原本就是空帧。
 function plume(c: Ctx, pose: number) {
-  if (pose === 4) return;
   if (pose < 2) {
-    c.fillStyle = gloss(c, -2, 4, "#ffb62b", "#fffee8", "#ff9e07");
-    c.fill(new Path2D(pose === 0 ? "M-14 0L9 -3 16 0 8 2Z" : "M-19 0L-8 -3 9 0 -10 2Z"));
+    c.fillStyle = gloss(c, -3, 6, "#cce1cf", "#fff", "#f8fffa", "#ecfae7");
+    c.fill(new Path2D(pose === 0 ? "M-14 0L-6 -2 3 -2.9 10 -1 17 0 9 1.3 3 2.2Z" : "M-18 0L-8 -4 9 -.5 -5 1.8 -11 3Z"));
   }
-  if (pose === 3) c.globalAlpha *= .65;
-  c.translate([0, -10, -18, -23][pose], 0);
-  // 取不规则的烟缕，固定各缕的走向，暂停和重绘时不消耗游戏随机数。
-  const wisps = [
-    [-.95, -.4, .42], [.94, .08, .5], [.16, -1, .52], [-.23, .95, .71], [-.96, .51, .25],
-    [.69, -.68, .7], [.72, .72, .34], [-.56, -.81, .84], [.28, .4, 1.15], [-.56, .24, 1], [.1, -.19, 1],
-  ];
-  for (const [u, v, size] of wisps) {
-    const x = u * [8, 7, 8, 10][pose], y = v * [3, 6, 8, 10][pose];
-    const r = [3.8, 5.4, 4.8, 1.7][pose] * size;
-    const light = c.createRadialGradient(x - r / 3, y, 0, x, y, r);
-    light.addColorStop(0, "#fffffa");
-    light.addColorStop(.5, "#fffbe9");
-    light.addColorStop(.81, "#ffe891de");
-    light.addColorStop(1, "#ffab1c00");
-    c.fillStyle = light;
+  c.translate([.4, -12, -18.5, -22.5][pose], 0);
+  const sx = [8, 8, 8, 10][pose], sy = [3, 6, 8, 10][pose];
+  // 由实到虚，沿外缘留下断开的烟卷。用固定的偏移，不推进游戏随机数。
+  for (let i = 0; i < 11; i++) {
+    const a = i * Math.PI * 2 / 11;
+    const x = sx * Math.cos(a) * (pose === 2 ? .68 + .32 * Math.sin(a * 3) : 1), y = sy * Math.sin(a);
+    const size = .78 + .2 * Math.cos(3 * a + pose);
+    if (pose < 3) {
+      const r = [2.8, 5.4, 5, 0][pose] * size;
+      const light = c.createRadialGradient(x, y - .2 * r, 0, x, y, r);
+      light.addColorStop(0, "#ffffff");
+      light.addColorStop(.62, "#faffff");
+      light.addColorStop(.88, "#e2f3e8d6");
+      light.addColorStop(1, "#e2f4df00");
+      c.fillStyle = light;
+      c.beginPath();
+      c.ellipse(x, y, r, r * (.87 + .22 * Math.sin(a * 3)), a, 0, Math.PI * 2);
+      c.fill();
+    }
+    if ((i % 2 && pose < 2) || (pose === 3 && i % 3 === 0)) continue;
+    for (let j = 0; j < 6; j++) {
+      const angle = a + .67 * j - 1;
+      const r = 1.6 + .4 * Math.sin(j);
+      c.fillStyle = j % 2 ? "#e1f2e6ed" : "#fff";
+      c.beginPath();
+      c.arc(x + r * Math.cos(angle), y + r * Math.sin(angle), size * (j % 2 ? .42 : .79), 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+  if (pose < 3) {
+    c.fillStyle = "#faffff";
     c.beginPath();
-    c.arc(x, y, r, 0, Math.PI * 2);
+    c.ellipse(0, 0, pose === 2 ? 4.7 : 7, [4, 6.5, 5][pose], -.15, 0, 2 * Math.PI);
     c.fill();
   }
 }
 
+// 灰烟与五簇余烬分开。原作末帧仍有大片散开的烟迹。
+function embers(c: Ctx) {
+  const clusters = [[-8.5, -18, 7.5], [-2.5, -11, 7], [5.5, -14.5, 9], [1, -24, 8], [7, -4, 6]];
+  for (const [x, y, radius] of clusters) {
+    const smoke = c.createRadialGradient(x, y, 0, x, y, radius);
+    smoke.addColorStop(0, "#564940c4");
+    smoke.addColorStop(.5, "#99908a95");
+    smoke.addColorStop(1, "#76767a00");
+    c.fillStyle = smoke;
+    c.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    for (let i = 0; i < 29; i++) {
+      const t = i * 2.4, r = (i % 7 + 1) / 7 * radius;
+      c.fillStyle = ["#b0aca68c", "#8d8a86bc", "#81777291"][i % 3];
+      c.beginPath();
+      c.arc(x + r * Math.cos(t), y + r * Math.sin(t), .48 + .31 * Math.sin(i), 0, 2 * Math.PI);
+      c.fill();
+    }
+  }
+}
+
 function streak(c: Ctx, pose: number) {
-  c.fillStyle = gloss(c, -6, 4, "#ff2614", "#ffed9a", "#ff2018");
-  c.fill(new Path2D(pose ? "M-16 -4L-5 -6V-2Z" : "M-13 -4L-5 -6V-2Z"));
+  c.fillStyle = "#ff1329";
+  c.fill(new Path2D(pose ? "M-17 -4L-15 -6H-5V-2H-15Z" : "M-14 -4L-12 -6H-5V-2H-12Z"));
+  c.fillStyle = "#ffffdb";
+  c.fill(new Path2D(pose ? "M-14 -4L-5 -5V-3Z" : "M-12 -4L-5 -5V-3Z"));
   c.lineWidth = .85;
   c.lineJoin = "round";
   c.strokeStyle = "#15191b";
@@ -122,16 +141,52 @@ function streak(c: Ctx, pose: number) {
   const body = new Path2D("M-7 -8.5L-4 -6H6L10.5 -4 6 -2H-4L-7 -.5H-9L-7 -4 -9 -8.5Z");
   c.fill(body);
   c.stroke(body);
+  c.fillStyle = "#f7faee";
+  c.fillRect(-6, -7.5, 3, 1.45);
   c.fillStyle = "#cc3622";
   c.fillRect(3, -5.7, 2, 3.4);
 }
 
+// 管道绿液按原包的六组动画从凝结、拉长到飞溅。第 5 组是滴落之间的空帧。
+function drip(c: Ctx, pose: number) {
+  if (pose === 5) return;
+  if (pose === 4) {
+    c.fillStyle = "#55d608";
+    for (const [x, y] of [[1, 4], [4, 2], [5, 3], [9, 1], [13, 3], [12, 4], [4, 6],
+      [7, 6], [2, 8], [6, 8], [11, 8], [12, 7], [1, 9], [2, 10], [15, 9],
+      [1, 12], [3, 12], [11, 12], [15, 12]]) {
+      c.beginPath();
+      c.arc(x + .5, y + .5, .55, 0, Math.PI * 2);
+      c.fill();
+    }
+    return;
+  }
+  const path = new Path2D([
+    "M1 2H5.5L5.2 6Q5 9 3.3 8.8Q.6 8.5 1 5Z",
+    "M2 0H3V5Q6.4 14.4 2.6 14.8Q-1.5 14 2 5Z",
+    "M2 0H3L3.6 6Q8.2 15.6 2.9 15.8Q-1.2 15.7 1 8Z",
+    "M.3 4Q4.2 7.2 3 3L5 5.6 8.5 3.5Q7.4 8 5 7.8Q1 8 .3 4M1 1H2V2H1ZM8 1H9V2H8Z",
+  ][pose]);
+  const bottom = [9, 15, 16, 8][pose];
+  c.fillStyle = gloss(c, 0, bottom, "#236611", "#4bc900", "#85fb18", "#337900");
+  c.fill(path);
+  c.lineWidth = .48;
+  c.strokeStyle = "#194500";
+  c.stroke(path);
+  c.fillStyle = "#ecffbd";
+  c.beginPath();
+  c.ellipse([2.2, 1.7, 2.4, 4.4][pose], bottom - 2.1, .69, 1, .5, 0, Math.PI * 2);
+  c.fill();
+}
+
 const types = new Set([ActorType.AmmoSupplyPickup, ActorType.HealthPickup, ActorType.TreasureChestProp,
+  ActorType.ParachuteTrailEffect, ActorType.ExplosiveBarrel, ActorType.GatedTrigger, ActorType.DivingHazard,
   ActorType.ScriptedFuseTrigger, ActorType.ExplosionEffect, ActorType.FallingBombProjectile,
   ActorType.GuidedMissileProjectile, ActorType.GrabAnchorZone, ActorType.PlayerBounceShot,
   ActorType.GrenadeProjectile]);
 
-export function paintedProps(sheet: HTMLImageElement): typeof drawActor {
+export async function loadProps(): Promise<typeof drawActor> {
+  const [sheet, cargo] = await Promise.all([load("game1-hd/a-supply.webp"), load("game1-hd/a-cargo.webp")]);
   // 箱子可能叠放并镜像。只对画稿采样一次，再按原图块位置翻转，避免左右边缘有取整差异。
   const crate = document.createElement("canvas");
   crate.width = 22 * 4;
@@ -139,18 +194,49 @@ export function paintedProps(sheet: HTMLImageElement): typeof drawActor {
   const ctx = crate.getContext("2d")!;
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(sheet, ...cells[4], 0, 0, crate.width, crate.height);
+  // 先按原包边界把四帧白烟各画一次。竖向直接旋转同一张图，细小烟点不会重新取样。
+  const clouds = new Map<number, HTMLCanvasElement>();
   return (c, actor, x, y) => {
     const { typeId, spriteDef: def, frameIndex, currentFrame } = actor;
-    if (!types.has(typeId) || actor.orientation) return false;
+    const vertical = typeId === ActorType.PlayerBounceShot && actor.orientation === 270;
+    if (!types.has(typeId) || actor.orientation && !vertical) return false;
     const g = def["sequencePoseIndices"][frameIndex & SEQUENCE_MASK]?.[currentFrame];
     if (g === undefined) return false;
     const xs = def.poseModuleOffsetX[g], ys = def.poseModuleOffsetY[g];
     c.save();
     c.translate(x, y);
-    c.scale(frameIndex & MIRROR_FLAG ? -1 : 1, frameIndex & FLIP_VERTICAL_BIT ? -1 : 1);
+    const mirror = !!(frameIndex & MIRROR_FLAG), flip = !!(frameIndex & FLIP_VERTICAL_BIT);
+    if (vertical && xs.length) {
+      // 原作第六关起有竖排白烟。Nokia 的 270 度为顺时针 90 度，
+      // 偏移在旋转前取反，小图宽高在旋转后仍按原轴扣除。
+      const id = def["poseModuleFrames"][g][0], w = def["atlas"].widths[id], h = def["atlas"].heights[id];
+      const left = (flip ? ys[0] : -ys[0]) - h - (mirror ? w : 0);
+      const top = (mirror ? -xs[0] : xs[0]) - (flip ? h : 0);
+      c.translate(left + (mirror ? 0 : h), top + (flip ? w : 0));
+      c.rotate(Math.PI / 2);
+      c.scale(flip ? -1 : 1, mirror ? -1 : 1);
+      c.translate(-xs[0], -ys[0]);
+    } else {
+      c.scale(mirror ? -1 : 1, flip ? -1 : 1);
+    }
     c.imageSmoothingEnabled = true;
     c.imageSmoothingQuality = "high";
     switch (typeId) {
+      case ActorType.ParachuteTrailEffect:
+        c.drawImage(cargo, 90, 115, 625, 601, xs[0], ys[0], 34, 30);
+        break;
+      case ActorType.ExplosiveBarrel:
+        c.drawImage(cargo, 821, 52, 412, 720, xs[0], ys[0], 22, 37);
+        break;
+      case ActorType.GatedTrigger:
+        c.drawImage(cargo, 1328, 204, 414, 421, xs[0], ys[0], 21, 22);
+        break;
+      case ActorType.DivingHazard:
+        if (xs.length) {
+          c.translate(xs[0], ys[0]);
+          drip(c, g);
+        }
+        break;
       case ActorType.AmmoSupplyPickup:
         if (!g) {
           c.drawImage(sheet, ...cells[0], -10, -15, 19, 15);
@@ -178,8 +264,9 @@ export function paintedProps(sheet: HTMLImageElement): typeof drawActor {
       case ActorType.ExplosionEffect: {
         if (g === 3) {
           // 烟散后火星分开，不能再画一次完整火团。
-          c.globalAlpha *= .62;
-          for (const [x, y, r] of [[-14, -23, 9], [-8, -9, 8], [2, -18, 10], [-4, -33, 8], [10, -8, 7]]) {
+          embers(c);
+          c.globalAlpha *= .87;
+          for (const [x, y, r] of [[-12, -21, 7], [-7, -15, 9], [1, -19, 9], [-2, -27, 6], [3, -8, 8]]) {
             c.drawImage(sheet, ...cells[7], x, y, r, r);
           }
           break;
@@ -189,12 +276,28 @@ export function paintedProps(sheet: HTMLImageElement): typeof drawActor {
           def["atlas"].widths[id], def["atlas"].heights[id]);
         break;
       }
-      case ActorType.PlayerBounceShot: plume(c, g); break;
+      case ActorType.PlayerBounceShot: {
+        if (!xs.length) break;
+        let image = clouds.get(g);
+        if (!image) {
+          const id = def["poseModuleFrames"][g][0];
+          image = document.createElement("canvas");
+          image.width = def["atlas"].widths[id] * 4;
+          image.height = def["atlas"].heights[id] * 4;
+          const cloud = image.getContext("2d")!;
+          cloud.setTransform(4, 0, 0, 4, -xs[0] * 4, -ys[0] * 4);
+          plume(cloud, g);
+          clouds.set(g, image);
+        }
+        c.imageSmoothingEnabled = false;
+        c.drawImage(image, xs[0], ys[0], image.width / 4, image.height / 4);
+        break;
+      }
       case ActorType.GrenadeProjectile: streak(c, g); break;
       case ActorType.GrabAnchorZone: arrow(c, g); break;
       case ActorType.FallingBombProjectile:
         c.translate(xs[0] + 5, ys[0] + 5);
-        ball(c, Math.PI * (.25 - g / 2));
+        airborne(c, Math.PI * (-.46 - g / 2));
         break;
       case ActorType.GuidedMissileProjectile: sparks(c, g); break;
     }

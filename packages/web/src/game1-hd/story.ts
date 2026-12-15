@@ -8,10 +8,8 @@ import { drawVehicle } from "./vehicle.ts";
 type Ctx = CanvasRenderingContext2D;
 type Pose = Parameters<typeof drawVehicle>[1];
 
-export async function loadStory(hero: HTMLImageElement) {
-  const [jeep, objects] = await Promise.all([
-    load("game1-hd/a-story-jeep.webp"), load("game1-hd/a-story-props.webp"),
-  ]);
+export async function loadStory(hero: HTMLImageElement, jeep: HTMLImageElement) {
+  const objects = await load("game1-hd/a-story-props.webp");
 
   // 复用原包的电台拼帧，天线穿过简报上沿的部分仍交给原作遮罩。
   function radio(c: Ctx, frame: number) {
@@ -50,9 +48,9 @@ export async function loadStory(hero: HTMLImageElement) {
     illustration(ctx: Ctx, pose: Pose, x: number, y: number) {
       const screen = GameScreen.instance;
       if (pose.typeId === ActorType.AtvVehicleBoss && screen?.state === GameState.MainMenu) {
-        return drawVehicle(ctx, pose, x, y, jeep, true);
+        return drawVehicle(ctx, pose, x, y, jeep);
       }
-      if (pose.typeId === ActorType.LevelExitGate && screen?.levelIndex === 0) {
+      if (pose.typeId === ActorType.LevelExitGate) {
         return drawProp(ctx, pose, x, y, radio);
       }
       return false;
